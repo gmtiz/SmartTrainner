@@ -300,6 +300,14 @@ async function prepararBase() {
     if (!info.rows.some(r => r.name === col))
       await db.execute(`ALTER TABLE ${tabla} ADD COLUMN ${col} ${tipo}`);
   }
+  // Una sola fila por serie (alumno, día, ejercicio de la rutina, número). Con dos toques
+  // seguidos en "Guardar" se colaban duplicadas: se deja la última y el índice lo impide.
+  await db.execute(
+    `DELETE FROM series_log WHERE item_id IS NOT NULL AND numero IS NOT NULL AND rowid NOT IN (
+       SELECT MAX(rowid) FROM series_log WHERE item_id IS NOT NULL AND numero IS NOT NULL
+        GROUP BY cliente_id, fecha, item_id, numero)`);
+  await db.execute(
+    'CREATE UNIQUE INDEX IF NOT EXISTS ux_series_numero ON series_log(cliente_id, fecha, item_id, numero)');
   // Los grupos que ya estaban escritos en los ejercicios pasan a la tabla de grupos.
   const sueltos = await db.execute(
     `SELECT DISTINCT cuenta_id, grupo FROM ejercicios WHERE grupo IS NOT NULL AND trim(grupo) <> ''`);
@@ -397,8 +405,10 @@ function numeroEn(v, min, max) {
   if (!isFinite(n) || n < min || n > max) return null;
   return n;
 }
+// Pesos escritos a la argentina: "72,5" vale lo mismo que "72.5".
+const decimal = v => typeof v === 'string' ? v.trim().replace(',', '.') : v;
 const RANGOS = {
-  peso: [20, 400],        // kg de una persona
+  peso: [20, 400],       // kg de una persona
   altura: [80, 260],      // cm
   kg: [0, 1000],          // peso levantado
   reps: [1, 500],
@@ -1450,12 +1460,25 @@ const data = {
       return { id: ya.id, numero: n };
     }
     const id = uid();
-    await data.run(
-      `INSERT INTO series_log (id, cuenta_id, cliente_id, ejercicio_id, fecha, kg, reps,
-                               rutina_id, dia_id, item_id, semana, numero, creado)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [id, cliente.cuenta_id, cliente.id, ejId, hoy(), Number(kg), Number(reps),
-       rutina_id, dia_id, item_id || null, semanaDe(cliente.inicio), n, ahora()]);
+    try {
+      await data.run(
+        `INSERT INTO series_log (id, cuenta_id, cliente_id, ejercicio_id, fecha, kg, reps,
+                                 rutina_id, dia_id, item_id, semana, numero, creado)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [id, cliente.cuenta_id, cliente.id, ejId, hoy(), Number(kg), Number(reps),
+         rutina_id, dia_id, item_id || null, semanaDe(cliente.inicio), n, ahora()]);
+    } catch (e) {
+      // Dos toques seguidos en "Guardar": el segundo llega antes de que exista la fila
+      // y choca con el índice único. Esa serie ya está: se corrige en vez de duplicarse.
+      if (!item_id || !/UNIQUE/i.test(String(e.message))) throw e;
+      const otra = (await data.q(
+        'SELECT id FROM series_log WHERE cliente_id = ? AND fecha = ? AND item_id = ? AND numero = ?',
+        [cliente.id, hoy(), item_id, n]))[0];
+      if (!otra) throw e;
+      await data.run('UPDATE series_log SET kg = ?, reps = ?, creado = ? WHERE id = ?',
+        [Number(kg), Number(reps), ahora(), otra.id]);
+      return { id: otra.id, numero: n };
+    }
     return { id, numero: n };
   },
 
@@ -3130,7 +3153,7 @@ app.post('/api/alumno/:token/series', ruta(async (req, res) => {
   const { item_id, ejercicio_id, numero, kg, reps } = req.body || {};
   if (!item_id && !ejercicio_id)
     return res.status(400).json({ error: 'No sabemos de qué ejercicio es esta serie.' });
-  const pesoOk = numeroEn(kg, ...RANGOS.kg), repsOk = numeroEn(reps, ...RANGOS.reps);
+  const pesoOk = numeroEn(decimal(kg), ...RANGOS.kg), repsOk = numeroEn(reps, ...RANGOS.reps);
   if (pesoOk === null || repsOk === null)
     return res.status(400).json({ error: 'Revisá el peso y las repeticiones: hay algo raro en esos números.' });
   const nOk = numero == null ? null : numeroEn(numero, 1, 20);
@@ -3198,7 +3221,7 @@ app.post('/api/alumno/:token/seguimiento', ruta(async (req, res) => {
   if (!limitar('seg:' + req.params.token, 60, 60))
     return res.status(429).json({ error: 'Guardaste el seguimiento muchas veces seguidas. Esperá un momento.' });
   const { peso, nota } = req.body || {};
-  const pesoOk = numeroEn(peso, ...RANGOS.peso);
+  const pesoOk = numeroEn(decimal(peso), ...RANGOS.peso);
   if (pesoOk === null)
     return res.status(400).json({ error: 'El peso tiene que estar entre 20 y 400 kg.' });
   // Uno por día: si vuelve a cargarlo, se corrige en vez de apilarse.

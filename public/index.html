@@ -834,6 +834,15 @@ function estadoPlan(c) {
   return { texto: 'Semana ' + semanaCiclo(c), clase: 'ok' };
 }
 
+/* ---------- kilos con coma ----------
+   Los campos de peso van como texto con teclado decimal: un input type="number"
+   descarta "72,5" en los celulares que esperan punto. La coma se pasa a punto al tipear. */
+const enKilos = v => {
+  const [ent, ...dec] = String(v).replace(/,/g, '.').replace(/[^\d.]/g, '').split('.');
+  return dec.length ? ent + '.' + dec.join('').slice(0, 2) : ent;
+};
+const PROPS_KILOS = { type: 'text', inputMode: 'decimal', autoComplete: 'off', maxLength: 7 };
+
 /* ---------- plata y meses ---------- */
 const plata = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
 const MEDIOS = [['efectivo', 'Efectivo'], ['transferencia', 'Transferencia'], ['mercadopago', 'Mercado Pago'],
@@ -1512,8 +1521,8 @@ function FormAlumno({ inicial, onGuardar, cerrar, conTurnos }) {
           onChange={set('nacimiento')} /></label>
       </div>
       <div className="dos">
-        <label>Peso inicial (kg)<input type="number" inputMode="decimal" value={f.peso_inicial || ''}
-          onChange={set('peso_inicial')} placeholder="Opcional" /></label>
+        <label>Peso inicial (kg)<input {...PROPS_KILOS} value={f.peso_inicial || ''}
+          onChange={e => setF({ ...f, peso_inicial: enKilos(e.target.value) })} placeholder="Opcional" /></label>
         <label>Altura (cm)<input type="number" inputMode="numeric" value={f.altura || ''}
           onChange={set('altura')} placeholder="Opcional" /></label>
       </div>
@@ -2858,8 +2867,8 @@ function Editor({ id, volver, ejercicios, grupos, recargarEjercicios }) {
           <label>Repeticiones<input value={form.reps} onChange={e => setForm({ ...form, reps: e.target.value })} /></label>
         </div>
         <label>Peso de referencia (kg)
-          <input type="number" inputMode="decimal" value={form.peso_sugerido || ''} placeholder="Opcional"
-            onChange={e => setForm({ ...form, peso_sugerido: e.target.value })} />
+          <input {...PROPS_KILOS} value={form.peso_sugerido || ''} placeholder="Opcional"
+            onChange={e => setForm({ ...form, peso_sugerido: enKilos(e.target.value) })} />
           <span className="chico">El alumno lo ve como punto de partida.</span></label>
         <CamposPrescripcion form={form} setForm={setForm} />
         <label>Nota para el alumno<input value={form.nota} placeholder="Opcional"
@@ -3948,6 +3957,15 @@ function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar }) {
   const [kg, setKg] = useState(guardada ? String(guardada.kg) : '');
   const [reps, setReps] = useState(guardada ? String(guardada.reps) : '');
   const [editando, setEditando] = useState(false);
+  // Mientras viaja al servidor el botón no responde: un segundo toque duplicaba la serie.
+  const [guardando, setGuardando] = useState(false);
+
+  async function guardar() {
+    if (guardando) return;
+    setGuardando(true);
+    try { await onGuardar(n, kg, reps); } finally { setGuardando(false); }
+    setEditando(false);
+  }
 
   useEffect(() => {
     setKg(guardada ? String(guardada.kg) : '');
@@ -3966,12 +3984,12 @@ function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar }) {
   return (
     <div className="serie">
       <span className="n">{n}</span>
-      <input type="number" inputMode="decimal" placeholder="kg" value={kg}
-        onChange={e => setKg(e.target.value)} aria-label={'Peso de la serie ' + n} />
+      <input {...PROPS_KILOS} placeholder="kg" value={kg}
+        onChange={e => setKg(enKilos(e.target.value))} aria-label={'Peso de la serie ' + n} />
       <input type="number" inputMode="numeric" placeholder={objetivo || 'reps'} value={reps}
         onChange={e => setReps(e.target.value)} aria-label={'Repeticiones de la serie ' + n} />
-      <button className="btn chico" disabled={!kg || !reps}
-        onClick={() => { onGuardar(n, kg, reps); setEditando(false); }}>Guardar</button>
+      <button className="btn chico" disabled={!kg || !reps || guardando} onClick={guardar}>
+        {guardando ? '...' : 'Guardar'}</button>
       {guardada &&
         <button className="mini" title="Borrar" onClick={() => { onBorrar(guardada.id); setEditando(false); }}>✕</button>}
     </div>);
@@ -4436,8 +4454,8 @@ function VistaAlumno({ token }) {
             <p className="chico">{d.peso_hoy ? 'Ya lo cargaste. Podés corregirlo.' : 'Cargalo antes de entrenar.'}</p>
           </div>
           <div className="anotar" style={{ marginTop: 0 }}>
-            <input type="number" inputMode="decimal" placeholder="kg" value={peso}
-              onChange={e => setPeso(e.target.value)} aria-label="Tu peso corporal de hoy" />
+            <input {...PROPS_KILOS} placeholder="kg" value={peso}
+              onChange={e => setPeso(enKilos(e.target.value))} aria-label="Tu peso corporal de hoy" />
             <button className="btn chico" onClick={guardarPeso}>Guardar</button>
           </div>
         </div>
