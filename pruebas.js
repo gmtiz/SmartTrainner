@@ -603,8 +603,9 @@ console.log('\n== NOMBRE DE LA APLICACION ==');
   check('el titulo de la pestaña dice SmartTrainner', /<title>SmartTrainner<\/title>/.test(html));
   check('la marca del panel dice SmartTrainner', /marca-lado">SmartTrainner</.test(html));
   check('la cabecera del alumno dice SmartTrainner', /<h1>SmartTrainner<\/h1>/.test(html));
-  check('hay dos pies de pagina impresos renombrados',
-    (html.match(/pie-impreso">SmartTrainner</g) || []).length === 2);
+  // Rutina, resumen del mes y respuestas del cuestionario.
+  check('hay tres pies de pagina impresos renombrados',
+    (html.match(/pie-impreso">SmartTrainner</g) || []).length === 3);
   check('el texto de metricas nombra SmartTrainner', /de un vistazo/.test(html) && /en SmartTrainner/.test(html));
   check('el Excel exportado se llama smarttrainner-...', /'smarttrainner-'/.test(html));
   check('el asunto del mail dice SmartTrainner', /contraseña de SmartTrainner/.test(srv));

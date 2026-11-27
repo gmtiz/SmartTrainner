@@ -33,9 +33,10 @@ node pruebas-plan.js       # plan mensual, renovación, login (toca la base dire
 node pruebas-seguridad.js  # importación, cookie de sesión, admin, marca propia
 node pruebas-negocio.js    # cobros, pantalla Hoy, reportes, app instalable (toca la base directo)
 node pruebas-entreno.js    # prescripción (descanso, RPE, tempo, superseries) y modo entrenando
+node pruebas-seguimiento.js  # orden de registros, notas por semana, "la última vez", registro corporal, cuestionario y PDFs
 ```
 
-En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $env:PORT=3210; npm start`. Antes de cada cambio en el backend, correr las cinco, con la base de prueba borrada antes (`test.db*`): `pruebas.js` cuenta cuentas y alumnos y falla sobre una base usada. `pruebas-seguridad.js` firma sesiones con `JWT_SECRET`: tiene que ser el mismo que usa el servidor.
+En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $env:PORT=3210; npm start`. Antes de cada cambio en el backend, correr las seis, con la base de prueba borrada antes (`test.db*`): `pruebas.js` cuenta cuentas y alumnos y falla sobre una base usada. `pruebas-seguridad.js` firma sesiones con `JWT_SECRET`: tiene que ser el mismo que usa el servidor.
 
 **Node:** `@babel/core` 8 es solo ESM y `server.js` lo carga con `require()`. Eso necesita Node >= 20.19 o >= 22.12; con Node 20.17 el servidor no arranca (`ERR_REQUIRE_ESM`). En esta máquina hay Node 22.13 instalado con nvm.
 
@@ -51,6 +52,11 @@ En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $en
 - `GET /api/hoy` arma la pantalla de inicio (`data.tablero`). `GET /api/negocio?mes=AAAA-MM` devuelve la caja del mes para todos los planes, y `reportes` solo con `limites(plan).reportes` (plan completo).
 - Prescripción: `rutina_items` y `plantilla_items` tienen `descanso` (segundos, 0 a 900), `intensidad` (texto libre: "RPE 8", "RIR 2", "70%"), `tempo` y `bloque` (superserie, letra A a F; la misma letra va seguida). Se validan con `revisarPrescripcion()`; al editar, lo que no viene en el pedido se conserva. Toda copia de ítems (duplicar, renovar, plantilla ↔ rutina) tiene que llevar los cuatro con `extrasDe()`. La importación desde Excel todavía no los trae.
 - Modo entrenando: el alumno cierra el día con `POST /api/alumno/:token/sesion` (tabla `sesiones`, una por día de rutina y fecha; esfuerzo 1 a 10, comentario y minutos). El PT lo ve en la ficha (`sesiones`) y en Hoy. El temporizador, el sonido y la pantalla prendida (Wake Lock) viven solo en el frontend (`ModoEntreno`), y el avance se guarda en `localStorage` por 4 horas para retomar.
+- Orden de registros: `ordenarSeries()` deja días por fecha, ejercicios por `rutina_items.orden` y series por número (la semana más nueva primero).
+- Semana por semana: `notas_semana` (nota del PT por ítem, semana y `ciclo` = `clientes.inicio`, así una renovación no hereda notas). `GET /api/clientes/:id/semana` arma la vista del PT; el alumno recibe `notas` y `ultima_vez` (`data.ultimaVez`: lo último antes de la semana que mira, por ítem y si no por ejercicio) en `GET /api/alumno/:token`.
+- Registro corporal: usa la tabla `seguimiento` (un registro por alumno y día, índice único) con `cintura`, `cuello`, `origen`. `peso` puede ser NULL: lo que espera peso filtra `peso IS NOT NULL`. Rangos en `RANGO_CORPORAL`.
+- Cuestionario: plantilla precargada en `cuestionario-base.json`; `cuestionario_base` (una por cuenta, sin fila = la precargada), `cuestionarios` (copia por alumno, estados pendiente/en_progreso/completado/actualizacion; sin fila = no enviado) y `cuestionario_envios` (foto de preguntas + respuestas). `POST /api/clientes` le asigna uno obligatorio salvo `cuestionario: false` (la importación desde Excel no asigna). Validación en `revisarCuestionario` / `revisarRespuestas`; el frontend repite las reglas en `visiblesCuest` / `errorDeRespuesta`.
+- Documentos (PDF): tabla `documentos` + `documento_partes` (BLOB de 512 KB) + `documento_vistas`. **Se guardan en la base porque el disco de Render es efímero.** Se suben con el PDF crudo en el cuerpo (`express.raw`, header `X-Nombre`), máx. 15 MB, y se valida `%PDF-`. Solo se sirven por la API (`no-store`). El visor es PDF.js 3.11.174, copiado en `public/vendor/pdfjs-3.11.174/` (no como dependencia npm), con `isEvalSupported: false`.
 - Recordatorios: el frontend arma links `wa.me` con el texto escrito (`MENSAJE`, `numeroWhatsApp` normaliza teléfonos argentinos). No hay envío automático ni API de WhatsApp.
 
 ## Seguridad (no romper)

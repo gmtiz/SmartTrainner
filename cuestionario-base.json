@@ -1,0 +1,59 @@
+{
+  "nombre": "Cuestionario inicial de individualización",
+  "version_plantilla": 1,
+  "descripcion": "Plantilla base precargada. Se copia a cada alumno nuevo; el entrenador puede editarla de forma global o por alumno.",
+  "tipos_soportados": ["texto_corto", "texto_largo", "numero", "si_no", "opcion_unica", "hora"],
+  "secciones": [
+    { "key": "datos", "titulo": "Datos personales", "orden": 1 },
+    { "key": "actividad", "titulo": "Actividad y objetivo", "orden": 2 },
+    { "key": "alimentacion", "titulo": "Alimentación", "orden": 3 },
+    { "key": "medidas", "titulo": "Medidas (opcional)", "orden": 4 },
+    { "key": "entrenamiento", "titulo": "Entrenamiento y salud", "orden": 5 }
+  ],
+  "preguntas": [
+    { "key": "edad", "seccion": "datos", "orden": 1, "texto": "Edad", "tipo": "numero", "unidad": "años", "min": 14, "max": 90, "decimales": 0, "obligatoria": true },
+    { "key": "altura", "seccion": "datos", "orden": 2, "texto": "Altura", "tipo": "numero", "unidad": "cm", "min": 120, "max": 230, "decimales": 0, "obligatoria": true },
+    { "key": "peso", "seccion": "datos", "orden": 3, "texto": "Peso", "tipo": "numero", "unidad": "kg", "min": 30, "max": 300, "decimales": 1, "obligatoria": true, "vincula_registro": "peso" },
+
+    { "key": "nivel_actividad", "seccion": "actividad", "orden": 1, "texto": "¿Cuál es tu nivel de actividad física?", "tipo": "opcion_unica", "obligatoria": true,
+      "opciones": [
+        "Sedentario: muy poca actividad y no entrenás",
+        "Ligeramente activo: entrenás 1 o 2 veces por semana",
+        "Moderadamente activo: entrenás 3 o 4 días por semana y hacés algún deporte los fines de semana",
+        "Muy activo: entrenás 5 veces por semana y tenés un trabajo de desgaste físico considerable"
+      ] },
+    { "key": "objetivo", "seccion": "actividad", "orden": 2, "texto": "¿Cuál es tu objetivo?", "tipo": "opcion_unica", "obligatoria": true,
+      "opciones": ["Aumentar masa muscular", "Disminuir grasa", "Rendimiento deportivo"] },
+    { "key": "hora_levantarse", "seccion": "actividad", "orden": 3, "texto": "¿A qué hora te levantás?", "tipo": "hora", "obligatoria": true },
+    { "key": "horario_entrenamiento", "seccion": "actividad", "orden": 4, "texto": "¿En qué horario entrenás?", "tipo": "texto_corto", "obligatoria": true, "ayuda": "Ej: de 19 a 20 h. Si cambia según el día, contanos cómo." },
+    { "key": "hora_acostarse", "seccion": "actividad", "orden": 5, "texto": "¿A qué hora te acostás?", "tipo": "hora", "obligatoria": true },
+
+    { "key": "alergia", "seccion": "alimentacion", "orden": 1, "texto": "¿Sos intolerante o alérgico/a a algún alimento en particular?", "tipo": "si_no", "obligatoria": true, "destacar_si": "Sí" },
+    { "key": "alergia_detalle", "seccion": "alimentacion", "orden": 2, "texto": "¿A cuál o cuáles?", "tipo": "texto_corto", "obligatoria": true, "condicion": { "pregunta": "alergia", "operador": "igual", "valor": "Sí" } },
+    { "key": "restriccion", "seccion": "alimentacion", "orden": 3, "texto": "¿Hay alguna razón que te impida incluir ciertos alimentos?", "tipo": "si_no", "obligatoria": true, "destacar_si": "Sí" },
+    { "key": "restriccion_detalle", "seccion": "alimentacion", "orden": 4, "texto": "Contanos cuál es la razón y qué alimentos no podés incluir", "tipo": "texto_largo", "obligatoria": true, "condicion": { "pregunta": "restriccion", "operador": "igual", "valor": "Sí" } },
+    { "key": "frutas_vegetales", "seccion": "alimentacion", "orden": 5, "texto": "Nombrá tus frutas y vegetales preferidos", "tipo": "texto_largo", "obligatoria": true },
+    { "key": "comer_afuera_frecuencia", "seccion": "alimentacion", "orden": 6, "texto": "¿Con qué frecuencia salís a comer afuera?", "tipo": "opcion_unica", "obligatoria": true,
+      "opciones": ["Casi nunca", "1 o 2 veces por mes", "1 vez por semana", "2 o 3 veces por semana", "4 o más veces por semana"] },
+    { "key": "comer_afuera_tipo", "seccion": "alimentacion", "orden": 7, "texto": "¿Qué tipo de comida suele ser?", "tipo": "texto_corto", "obligatoria": true, "condicion": { "pregunta": "comer_afuera_frecuencia", "operador": "distinto", "valor": "Casi nunca" } },
+    { "key": "no_gustan", "seccion": "alimentacion", "orden": 8, "texto": "¿Qué alimentos NO te gustan?", "tipo": "texto_largo", "obligatoria": true },
+    { "key": "comidas_diarias", "seccion": "alimentacion", "orden": 9, "texto": "¿Con qué cantidad de comidas diarias estás más cómodo/a?", "tipo": "opcion_unica", "obligatoria": true,
+      "opciones": ["2", "3", "4", "5", "6 o más"] },
+    { "key": "dia_alimentacion", "seccion": "alimentacion", "orden": 10, "texto": "Describime un día de tu alimentación: qué acostumbrás a comer a lo largo del día y los diferentes días de la semana", "tipo": "texto_largo", "obligatoria": true, "ayuda": "Cuanta más precisión, mejor." },
+
+    { "key": "cintura", "seccion": "medidas", "orden": 1, "texto": "Circunferencia de cintura", "tipo": "numero", "unidad": "cm", "min": 40, "max": 200, "decimales": 1, "obligatoria": false, "ayuda": "Medila a la altura del ombligo.", "vincula_registro": "cintura" },
+    { "key": "cuello", "seccion": "medidas", "orden": 2, "texto": "Circunferencia de cuello", "tipo": "numero", "unidad": "cm", "min": 20, "max": 70, "decimales": 1, "obligatoria": false, "ayuda": "Medilo en la parte más gruesa.", "vincula_registro": "cuello" },
+
+    { "key": "suplementos", "seccion": "entrenamiento", "orden": 1, "texto": "¿Te suplementás o te suplementaste?", "tipo": "si_no", "obligatoria": true },
+    { "key": "suplementos_detalle", "seccion": "entrenamiento", "orden": 2, "texto": "¿Con qué? ¿Lo seguís tomando?", "tipo": "texto_corto", "obligatoria": true, "condicion": { "pregunta": "suplementos", "operador": "igual", "valor": "Sí" } },
+    { "key": "dias_por_semana", "seccion": "entrenamiento", "orden": 3, "texto": "¿Cuántas veces sabés que vas a poder entrenar por semana?", "tipo": "opcion_unica", "obligatoria": true,
+      "opciones": ["1", "2", "3", "4", "5", "6", "7"] },
+    { "key": "pesas", "seccion": "entrenamiento", "orden": 4, "texto": "¿Entrenás con pesas?", "tipo": "si_no", "obligatoria": true },
+    { "key": "pesas_antiguedad", "seccion": "entrenamiento", "orden": 5, "texto": "¿Hace cuánto tiempo entrenás con pesas?", "tipo": "opcion_unica", "obligatoria": true,
+      "opciones": ["Menos de 6 meses", "Entre 6 meses y 1 año", "Entre 1 y 3 años", "Más de 3 años"],
+      "condicion": { "pregunta": "pesas", "operador": "igual", "valor": "Sí" } },
+    { "key": "pesas_descripcion", "seccion": "entrenamiento", "orden": 6, "texto": "¿Cómo son tus entrenamientos?", "tipo": "texto_largo", "obligatoria": true, "ayuda": "Días, tipo de rutina, duración, ejercicios principales…",
+      "condicion": { "pregunta": "pesas", "operador": "igual", "valor": "Sí" } },
+    { "key": "lesiones", "seccion": "entrenamiento", "orden": 7, "texto": "Lesiones o consideraciones especiales", "tipo": "texto_largo", "obligatoria": true, "ayuda": "Si no tenés, escribí \"Ninguna\".", "destacar_si_no_vacio_distinto_de": "Ninguna" }
+  ]
+}

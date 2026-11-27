@@ -40,6 +40,7 @@
     --carmin-suave:#FBEDEF;
     --carmin-borde:#EFD3D9;
     --verde:#2F7A55;           /* crear algo nuevo dentro de una lista */
+    --verde-suave:#E8F6EE;     /* solo el estado "Completado" */
     --nav:#FFFFFF;
     --nav-tinta:#1A1410;
     --nav-gris:#6F635A;
@@ -75,6 +76,7 @@
     --carmin-suave:#3B1D24;
     --carmin-borde:#5A2C36;
     --verde:#5FBF8E;
+    --verde-suave:#1D3328;
     --nav:#1E1915;
     --nav-tinta:#F4EFEA;
     --nav-gris:#A89789;
@@ -695,6 +697,135 @@
     text-align:center;padding:8px 14px;border-bottom:1px solid var(--borde);
   }
 
+  /* ---------- pestañas de la ficha y del alumno ---------- */
+  .pestanas{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:14px -16px 16px;padding:2px 16px}
+  .pestanas::-webkit-scrollbar{display:none}
+  .pestanas .chip{flex:0 0 auto;white-space:nowrap}
+  .punto{display:inline-block;width:8px;height:8px;border-radius:99px;background:var(--acento);margin-left:5px;vertical-align:1px}
+  .chip.on .punto{background:var(--sobre-acento)}
+  .barra-abajo button .punto{margin-left:3px;vertical-align:2px}
+  .globo.listo{background:var(--verde-suave);color:var(--verde)}
+  .globo.nuevo{background:var(--acento);color:var(--sobre-acento)}
+  .indicadores{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:10px;font-size:13px;color:var(--gris)}
+  .indicadores b{font-family:var(--tit),sans-serif;color:var(--tinta);font-variant-numeric:tabular-nums}
+  .indicadores .alerta-txt{color:var(--carmin);font-weight:600}
+  .sel-alumno{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--borde);cursor:pointer;font-weight:500;font-size:15px;margin:0}
+  .sel-alumno:last-child{border-bottom:0}
+  .sel-alumno input{width:18px;height:18px;margin:0;flex:0 0 18px}
+  .check{display:flex;gap:10px;align-items:center;font-size:14.5px;font-weight:600}
+  .check input{width:18px;height:18px;margin:0;flex:0 0 18px}
+
+  /* ---------- semana por semana: nota del profe y la última vez ---------- */
+  .ultima-vez{margin-top:8px;font-size:13px;color:var(--gris);background:var(--globo-fondo);border-radius:var(--r-chico);padding:7px 10px}
+  .ultima-vez b{font-family:var(--tit),sans-serif;color:var(--tinta);font-variant-numeric:tabular-nums;font-size:13.5px}
+  .ultima-vez .series-ant{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:2px}
+  .nota-profe{margin-top:8px;background:var(--suave);border-left:3px solid var(--acento);border-radius:var(--r-chico);padding:8px 11px;font-size:14.5px}
+  .nota-profe b{display:block;font-family:var(--tit),sans-serif;font-size:12.5px;color:var(--acento-texto);margin-bottom:1px}
+  .hizo{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .hizo span{background:var(--suave);border-radius:var(--r-chico);padding:4px 9px;font-family:var(--tit),sans-serif;font-size:13.5px;font-weight:700;font-variant-numeric:tabular-nums}
+  .hizo span i{font-style:normal;color:var(--gris);font-weight:600;margin-right:4px}
+  .serie .antes{flex:0 0 auto;font-size:11.5px;color:var(--gris);white-space:nowrap;min-width:0}
+
+  /* ---------- cuestionario ---------- */
+  .pasos-cuest{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+  .pasos-cuest .chico b{color:var(--tinta)}
+  .guardado{font-size:12.5px;color:var(--verde);font-weight:600}
+  .lista-secciones{margin:16px 0 18px}
+  .lista-secciones .fila{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--borde)}
+  .lista-secciones .fila:first-child{border-top:0}
+  .lista-secciones .num{flex:0 0 30px;height:30px;border-radius:99px;background:var(--suave);color:var(--acento-texto);
+    display:flex;align-items:center;justify-content:center;font-family:var(--tit),sans-serif;font-weight:800;font-size:14px}
+  .lista-secciones b{display:block;font-family:var(--tit),sans-serif}
+  .campo{margin-bottom:18px}
+  .campo > label{margin-bottom:0}
+  .campo.con-error input,.campo.con-error select,.campo.con-error textarea{border-color:var(--carmin)}
+  .error-campo{color:var(--carmin);font-size:13px;font-weight:600;margin-top:5px}
+  .ayuda-campo{display:block;font-size:13px;color:var(--gris);font-weight:400;margin-top:5px}
+  .con-unidad{display:flex;align-items:center;gap:8px}
+  .con-unidad input{flex:1;min-width:0}
+  .con-unidad span{color:var(--gris);font-weight:600;font-size:14.5px;margin-top:6px;min-width:28px}
+  textarea.crece{resize:vertical;min-height:76px}
+  .nav-cuest{display:flex;gap:8px;margin-top:8px}
+  .nav-cuest .btn{flex:1}
+  .resp-seccion{margin-bottom:6px}
+  .resp-seccion > .row{margin:14px 0 4px}
+  .resp{padding:9px 0;border-top:1px solid var(--borde)}
+  .resp .preg{color:var(--gris);font-size:13.5px}
+  .resp .val{white-space:pre-wrap;overflow-wrap:anywhere}
+  .resp.destacada .val{color:var(--acento-texto);font-weight:600}
+  .resp.sin .val{color:var(--gris)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip-dato{background:var(--globo-fondo);border-radius:99px;padding:4px 11px;font-size:13px;font-weight:600}
+  .chip-dato.ojo{background:var(--suave);color:var(--acento-texto)}
+  .preg-fila{display:flex;gap:8px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--borde)}
+  .preg-fila .que{flex:1;min-width:0}
+  .preg-fila .que b{font-weight:600;font-size:14.5px;display:block;overflow-wrap:anywhere}
+  .preg-fila .botones{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;flex:0 0 auto;max-width:136px}
+  .etiquetas{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}
+  .etiquetas span{font-size:11.5px;font-weight:600;color:var(--gris);border:1px solid var(--borde);border-radius:6px;padding:0 7px}
+  .opcion-fila{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+  .opcion-fila input{margin-top:0}
+
+  /* ---------- documentos (PDF) ---------- */
+  .doc{display:flex;gap:12px;align-items:center;margin-top:10px}
+  .doc .icono{flex:0 0 42px;height:50px;border-radius:6px;background:var(--carmin-suave);color:var(--carmin);
+    font-family:var(--tit),sans-serif;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center}
+  .doc .que{min-width:0;flex:1}
+  .doc .que b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .visto{font-size:13px;font-weight:600;margin-top:8px}
+  .visto.si{color:var(--verde)}
+  .visto.no{color:var(--gris)}
+  .zona-subir{border:1.5px dashed var(--borde-fuerte);border-radius:var(--r);padding:20px 16px;text-align:center;
+    background:var(--hoja);cursor:pointer;margin-top:10px;display:block;font-weight:500;font-size:14.5px}
+  .zona-subir.encima{border-color:var(--acento);background:var(--suave)}
+  .zona-subir input{display:none}
+  .barra-progreso{height:6px;background:var(--borde);border-radius:99px;overflow:hidden;margin-top:10px}
+  .barra-progreso i{display:block;height:100%;background:var(--acento);transition:width .15s}
+  .visor-barra{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+  .visor-barra .pagina{flex:1;font-size:13.5px;color:var(--gris);font-weight:600;font-variant-numeric:tabular-nums}
+  .visor-barra .mini{width:36px;height:36px;font-size:18px;font-weight:700;color:var(--tinta)}
+  .visor-barra .zoom{font-family:var(--tit),sans-serif;font-weight:700;font-size:13.5px;min-width:46px;text-align:center}
+  .visor{overflow:auto;background:var(--globo-fondo);border-radius:var(--r);padding:8px;-webkit-overflow-scrolling:touch}
+  .visor canvas{display:block;margin:0 auto 8px;background:#fff;box-shadow:var(--som)}
+  .visor canvas:last-child{margin-bottom:0}
+  .guia-destacada{background:var(--hoja);border:1px solid var(--borde);border-left:4px solid var(--acento);border-radius:var(--r);
+    padding:16px 18px;margin-bottom:14px;box-shadow:var(--som)}
+  .guia-destacada .que-es{font-family:var(--tit),sans-serif;font-size:11.5px;font-weight:800;letter-spacing:.06em;color:var(--acento-texto)}
+  .guia-destacada h3{font-size:18px;margin:3px 0 4px}
+  .tarjeta-link{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--hoja);border:1px solid var(--borde);
+    border-radius:var(--r);padding:13px 16px;margin-bottom:12px;cursor:pointer;width:100%;font:inherit;color:inherit;text-align:left;box-shadow:var(--som)}
+  .tarjeta-link:hover{border-color:var(--acento)}
+  .tarjeta-link b{font-family:var(--tit),sans-serif}
+  .tarjeta-link .ir{color:var(--acento-texto);font-weight:700;font-size:14px;white-space:nowrap}
+
+  /* ---------- registro corporal ---------- */
+  .medidas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .medidas label{margin-bottom:8px}
+  .medidas .con-unidad input{text-align:center;font-family:var(--tit),sans-serif;font-weight:700;font-size:18px;padding:10px 4px}
+  .medidas .con-unidad span{min-width:0;font-size:13px}
+  .rangos{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 2px}
+  .rangos .chip{padding:5px 12px;font-size:12.5px}
+  .grafico-corp{margin-top:8px;width:100%}
+  .grafico-corp svg{display:block;width:100%;overflow:visible}
+  .grafico-corp text{font-size:10.5px;fill:var(--gris);font-family:var(--tit),sans-serif}
+  .leyenda{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--gris);margin-top:6px}
+  .leyenda i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:3px;margin-right:5px}
+  .leyenda i.punto-ley{width:7px;height:7px;border-radius:99px;vertical-align:1px}
+  .hist-corp{margin-top:4px}
+  .hist-corp .fila{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--borde)}
+  .hist-corp .fila:first-child{border-top:0}
+  .hist-corp .fecha{font-family:var(--tit),sans-serif;font-weight:700;min-width:46px;color:var(--gris);font-size:13.5px}
+  .hist-corp .vals{flex:1;min-width:0;font-variant-numeric:tabular-nums}
+  .hist-corp .vals b{font-family:var(--tit),sans-serif}
+  .tabla-corp td,.tabla-corp th{text-align:right}
+  .tabla-corp td:first-child,.tabla-corp th:first-child{text-align:left}
+  .tabla-corp td:last-child,.tabla-corp th:last-child{text-align:left}
+  .tabla-ancha{overflow-x:auto}
+
+  @media print{
+    .pestanas,.no-imprimir-cuest{display:none !important}
+  }
+
   @media (max-width:430px){
     .dos{grid-template-columns:1fr}
     h2{font-size:22px}
@@ -1058,6 +1189,423 @@ function Progreso({ cliente, compacto }) {
     </div>);
 }
 
+/* ---------- números y fechas cortas ---------- */
+const num = (n, dec = 1) => n == null || n === '' ? '—' : Number(n).toLocaleString('es-AR', { maximumFractionDigits: dec });
+const dos = n => String(n).padStart(2, '0');
+const sumarDiasISO = (f, n) => new Date(aUTC(f) + n * 864e5).toISOString().slice(0, 10);
+const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const diaCorto = f => DIAS_CORTOS[new Date(aUTC(f)).getUTCDay()] + ' ' + fmt(f);
+// "26/11 a las 21:05" a partir de una hora guardada por el servidor.
+const cuandoFue = iso => { if (!iso) return ''; const d = new Date(iso);
+  return dos(d.getDate()) + '/' + dos(d.getMonth() + 1) + ' a las ' + dos(d.getHours()) + ':' + dos(d.getMinutes()); };
+const fechaCompleta = iso => { if (!iso) return ''; const d = new Date(iso);
+  return dos(d.getDate()) + '/' + dos(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + dos(d.getHours()) + ':' + dos(d.getMinutes()); };
+const pesoArchivo = b => b >= 1048576 ? num(b / 1048576, 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+
+// Ancho real de un elemento (para dibujar gráficos y PDFs al tamaño de la pantalla).
+function usarAncho() {
+  const ref = useRef(null);
+  const [ancho, setAncho] = useState(320);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const medir = () => setAncho(el.clientWidth || 320);
+    medir();
+    if (window.ResizeObserver) { const ro = new ResizeObserver(medir); ro.observe(el); return () => ro.disconnect(); }
+    window.addEventListener('resize', medir);
+    return () => window.removeEventListener('resize', medir);
+  }, []);
+  return [ref, ancho];
+}
+
+/* ---------- visor de PDF ----------
+   Dibuja las páginas con PDF.js en vez de meter el PDF en un iframe: en iPhone
+   un iframe muestra una sola página o no deja hacer zoom. La librería se sirve
+   desde nuestro servidor y se carga recién cuando hace falta. */
+const PDFJS = '/vendor/pdfjs-3.11.174';
+let cargaPdfjs = null;
+function cargarPdfjs() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (cargaPdfjs) return cargaPdfjs;
+  cargaPdfjs = new Promise((ok, mal) => {
+    const s = document.createElement('script');
+    s.src = PDFJS + '/pdf.min.js';
+    s.onload = () => {
+      const L = window.pdfjsLib;
+      if (!L) { cargaPdfjs = null; mal(new Error('No pudimos abrir el visor.')); return; }
+      L.GlobalWorkerOptions.workerSrc = PDFJS + '/pdf.worker.min.js';
+      ok(L);
+    };
+    s.onerror = () => { cargaPdfjs = null; mal(new Error('No pudimos abrir el visor. Revisá tu conexión.')); };
+    document.head.appendChild(s);
+  });
+  return cargaPdfjs;
+}
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+
+function VisorPDF({ url, nombre, alAbrir }) {
+  const [estado, setEstado] = useState('cargando');
+  const [error, setError] = useState('');
+  const [paginas, setPaginas] = useState(0);
+  const [actual, setActual] = useState(1);
+  const [zoom, setZoom] = useState(1);
+  const [ref, ancho] = usarAncho();
+  const doc = useRef(null);
+  const hojas = useRef(null);
+  const avisado = useRef(false);
+
+  useEffect(() => {
+    let vivo = true;
+    setEstado('cargando'); setActual(1);
+    (async () => {
+      try {
+        const L = await cargarPdfjs();
+        const r = await fetch(url, { credentials: 'same-origin' });
+        if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || 'No pudimos abrir el archivo.'); }
+        const datos = new Uint8Array(await r.arrayBuffer());
+        // isEvalSupported: false — nunca se ejecuta código armado desde el PDF.
+        const pdf = await L.getDocument({ data: datos, isEvalSupported: false,
+          standardFontDataUrl: PDFJS + '/standard_fonts/' }).promise;
+        if (!vivo) { pdf.destroy(); return; }
+        doc.current = pdf; setPaginas(pdf.numPages); setEstado('listo');
+        if (alAbrir && !avisado.current) { avisado.current = true; alAbrir(); }
+      } catch (e) {
+        if (vivo) { setError(e && e.message && !/PDF/.test(e.name || '') ? e.message : 'No pudimos abrir el archivo.'); setEstado('error'); }
+      }
+    })();
+    return () => { vivo = false; if (doc.current) { doc.current.destroy(); doc.current = null; } };
+  }, [url]);
+
+  // Dibuja todas las páginas, una debajo de la otra, al ancho de la pantalla.
+  useEffect(() => {
+    if (estado !== 'listo' || !doc.current || !hojas.current) return;
+    let cancelado = false;
+    const tareas = [];
+    (async () => {
+      const pdf = doc.current, cont = hojas.current;
+      const util = Math.max(200, ancho - 16);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      for (let n = 1; n <= pdf.numPages && !cancelado; n++) {
+        const pag = await pdf.getPage(n);
+        if (cancelado) return;
+        const base = pag.getViewport({ scale: 1 });
+        const escala = (util / base.width) * zoom;
+        let vp = pag.getViewport({ scale: escala * dpr });
+        const maxPx = 14e6;   // el iPhone no dibuja lienzos más grandes
+        if (vp.width * vp.height > maxPx) vp = pag.getViewport({ scale: escala * dpr * Math.sqrt(maxPx / (vp.width * vp.height)) });
+        let cv = cont.children[n - 1];
+        if (!cv) { cv = document.createElement('canvas'); cont.appendChild(cv); }
+        cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+        cv.style.width = Math.floor(base.width * escala) + 'px';
+        cv.style.height = Math.floor(base.height * escala) + 'px';
+        cv.setAttribute('aria-label', 'Página ' + n);
+        const t = pag.render({ canvasContext: cv.getContext('2d'), viewport: vp });
+        tareas.push(t);
+        try { await t.promise; } catch { /* se canceló porque cambió el zoom */ }
+      }
+    })();
+    return () => { cancelado = true; tareas.forEach(t => { try { t.cancel(); } catch { /* ya terminó */ } }); };
+  }, [estado, ancho, zoom]);
+
+  function alMover(e) {
+    const cont = hojas.current;
+    if (!cont) return;
+    const arriba = e.currentTarget.scrollTop + 40;
+    let n = 1;
+    for (let i = 0; i < cont.children.length; i++) if (cont.children[i].offsetTop <= arriba) n = i + 1;
+    if (n !== actual) setActual(n);
+  }
+  const iz = ZOOMS.indexOf(zoom);
+
+  return (<div>
+    <div className="visor-barra">
+      <span className="pagina">{estado === 'listo' ? 'Página ' + actual + ' de ' + paginas : estado === 'cargando' ? 'Abriendo...' : ''}</span>
+      <button className="mini" aria-label="Alejar" disabled={iz <= 0 || estado !== 'listo'} onClick={() => setZoom(ZOOMS[iz - 1])}>−</button>
+      <span className="zoom">{Math.round(zoom * 100)}%</span>
+      <button className="mini" aria-label="Acercar" disabled={iz >= ZOOMS.length - 1 || estado !== 'listo'} onClick={() => setZoom(ZOOMS[iz + 1])}>+</button>
+    </div>
+    <div ref={ref} className="visor" onScroll={alMover} style={{ height: 'max(360px, calc(100vh - 260px))' }}>
+      {estado === 'cargando' && <p className="suave" style={{ padding: 20, textAlign: 'center' }}>Cargando el documento...</p>}
+      {estado === 'error' && <p className="suave" style={{ padding: 20, textAlign: 'center' }}>{error}</p>}
+      <div ref={hojas} />
+    </div>
+    <a className="btn linea" style={{ marginTop: 10, display: 'block' }} href={url + '?descargar=1'} download={nombre || 'documento.pdf'}>
+      Descargar PDF</a>
+  </div>);
+}
+
+/* ---------- registro corporal: resumen y gráficos ---------- */
+// Promedio de los últimos 7 días contra el de los 7 anteriores (igual que en el servidor).
+function resumenCorp(registros, h) {
+  const conPeso = registros.filter(r => r.peso != null).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const prom = (desde, hasta) => {
+    const xs = conPeso.filter(r => r.fecha >= desde && r.fecha <= hasta).map(r => Number(r.peso));
+    return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
+  };
+  const p7 = prom(sumarDiasISO(h, -6), h), ant = prom(sumarDiasISO(h, -13), sumarDiasISO(h, -7));
+  const cint = registros.filter(r => r.cintura != null).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  return {
+    ultimo: conPeso[0] || null,
+    promedio7: p7 == null ? null : Math.round(p7 * 10) / 10,
+    dif: p7 != null && ant != null ? Math.round((p7 - ant) * 10) / 10 : null,
+    cintura: cint.length > 1 ? { desde: cint[0], hasta: cint[cint.length - 1],
+      dif: Math.round((cint[cint.length - 1].cintura - cint[0].cintura) * 10) / 10 } : null
+  };
+}
+// Promedio móvil de 7 días: para cada día, el promedio de lo que pesó ese día y los 6 anteriores.
+function promedioMovil(registros, fechas) {
+  const p = registros.filter(r => r.peso != null);
+  return fechas.map(f => {
+    const xs = p.filter(r => r.fecha <= f && r.fecha >= sumarDiasISO(f, -6)).map(r => Number(r.peso));
+    return { f, v: xs.reduce((s, x) => s + x, 0) / xs.length };
+  });
+}
+const hace = (f, h) => { const d = diasEntre(f, h); return d === 0 ? 'hoy' : d === 1 ? 'ayer' : 'hace ' + d + ' días'; };
+
+// Gráfico de una medida: puntos de cada día y, si viene, una línea (el promedio).
+function GraficoCorporal({ puntos, linea, unidad, etiqueta }) {
+  const [ref, ancho] = usarAncho();
+  const todos = [...puntos, ...(linea || [])];
+  if (puntos.length < 2) return <div ref={ref} className="chico" style={{ margin: '10px 0' }}>
+    Con dos registros o más en este período vas a ver el gráfico.</div>;
+  const alto = 150, izq = 36, der = 10, arr = 10, abj = 22;
+  const fechas = todos.map(p => p.f).sort();
+  const f0 = fechas[0], f1 = fechas[fechas.length - 1], dias = Math.max(1, diasEntre(f0, f1));
+  const vs = todos.map(p => p.v);
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  const pad = Math.max((hi - lo) * 0.15, 0.4);
+  lo -= pad; hi += pad;
+  const x = f => izq + (diasEntre(f0, f) / dias) * (ancho - izq - der);
+  const y = v => arr + (1 - (v - lo) / (hi - lo)) * (alto - arr - abj);
+  const marcasY = [lo + pad * 0.5, (lo + hi) / 2, hi - pad * 0.5];
+  const medio = sumarDiasISO(f0, Math.round(dias / 2));
+  const camino = ps => ps.map((p, i) => (i ? 'L' : 'M') + x(p.f).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' ');
+  return (
+    <div ref={ref} className="grafico-corp">
+      <svg width={ancho} height={alto} role="img"
+        aria-label={`${etiqueta || 'Evolución'}: de ${num(puntos[0].v)} a ${num(puntos[puntos.length - 1].v)} ${unidad}`}>
+        {marcasY.map((v, i) => <g key={i}>
+          <line x1={izq} x2={ancho - der} y1={y(v)} y2={y(v)} stroke="var(--borde)" />
+          <text x={izq - 6} y={y(v) + 3.5} textAnchor="end">{num(v)}</text></g>)}
+        {[f0, medio, f1].filter((f, i, a) => a.indexOf(f) === i).map((f, i, a) =>
+          <text key={f} x={x(f)} y={alto - 5} textAnchor={i === 0 ? 'start' : i === a.length - 1 ? 'end' : 'middle'}>{fmt(f)}</text>)}
+        {!linea && <path d={camino(puntos)} fill="none" stroke="var(--acento)" strokeWidth="1.5" opacity=".5" />}
+        {puntos.map((p, i) => <circle key={i} cx={x(p.f)} cy={y(p.v)} r={puntos.length > 60 ? 2 : 3} fill="var(--acento)" />)}
+        {linea && linea.length > 1 &&
+          <path d={camino(linea)} fill="none" stroke="var(--tinta)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
+      </svg>
+    </div>);
+}
+
+const RANGOS_GRAF = [['4s', '4 semanas', 27], ['3m', '3 meses', 90], ['todo', 'Todo', null]];
+
+// Resumen, gráficos e historial. editar(fecha) solo para el alumno.
+function VistaCorporal({ registros, hoy, editar, esPT, nombre }) {
+  const [rango, setRango] = useState('4s');
+  const r = resumenCorp(registros, hoy);
+  const dias = (RANGOS_GRAF.find(x => x[0] === rango) || [])[2];
+  const desde = dias == null ? '0000-01-01' : sumarDiasISO(hoy, -dias);
+  const enRango = [...registros].filter(x => x.fecha >= desde).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const pesos = enRango.filter(x => x.peso != null).map(x => ({ f: x.fecha, v: Number(x.peso) }));
+  const prom = promedioMovil(registros, pesos.map(p => p.f));
+  const cint = enRango.filter(x => x.cintura != null).map(x => ({ f: x.fecha, v: Number(x.cintura) }));
+  const cue = enRango.filter(x => x.cuello != null).map(x => ({ f: x.fecha, v: Number(x.cuello) }));
+  const [todos, setTodos] = useState(false);
+  const historial = [...registros].sort((a, b) => b.fecha.localeCompare(a.fecha));
+
+  function exportar() {
+    const filas = [['Fecha', 'Peso (kg)', 'Cintura (cm)', 'Cuello (cm)', 'Nota', 'Origen']].concat(
+      historial.map(x => [x.fecha, x.peso ?? '', x.cintura ?? '', x.cuello ?? '', x.nota || '', x.origen || 'alumno']));
+    const csv = filas.map(f => f.map(v => {
+      let t = String(v).replace(/\./g, typeof v === 'number' ? ',' : '.');
+      if (/^[=+\-@]/.test(t)) t = "'" + t;   // que Excel no lo tome como fórmula
+      return /[";\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    }).join(';')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'registro_corporal_' + (nombre || 'alumno').replace(/\s+/g, '_') + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  if (!registros.length) return (
+    <div className="vacio"><p>{esPT ? 'Todavía no cargó ningún registro.'
+      : 'Todavía no tenés registros. Cargá tu peso de hoy para empezar a ver tu evolución.'}</p></div>);
+
+  return (<div>
+    <div className="tablero">
+      <div className="dato-grande">
+        <b className="cifra-dato">{r.ultimo ? num(r.ultimo.peso) : '—'}<span style={{ fontSize: 18 }}> kg</span></b>
+        <span className="etiqueta-dato">Último peso</span>
+        <span className="chico">{r.ultimo ? hace(r.ultimo.fecha, hoy) : 'sin pesajes'}</span>
+      </div>
+      <div className="dato-grande">
+        <b className="cifra-dato">{num(r.promedio7)}<span style={{ fontSize: 18 }}> kg</span></b>
+        <span className="etiqueta-dato">Promedio 7 días</span>
+        <span className="chico">lo que importa es la tendencia</span>
+      </div>
+      <div className="dato-grande">
+        <b className="cifra-dato">{r.dif == null ? '—' : (r.dif > 0 ? '+' : r.dif < 0 ? '−' : '') + num(Math.abs(r.dif))}
+          <span style={{ fontSize: 18 }}> kg</span></b>
+        <span className="etiqueta-dato">vs. semana anterior</span>
+        <span className="chico">{r.dif == null ? 'hace falta una semana más' : 'promedio contra promedio'}</span>
+      </div>
+      {esPT && r.cintura &&
+        <div className="dato-grande">
+          <b className="cifra-dato">{(r.cintura.dif > 0 ? '+' : r.cintura.dif < 0 ? '−' : '') + num(Math.abs(r.cintura.dif))}
+            <span style={{ fontSize: 18 }}> cm</span></b>
+          <span className="etiqueta-dato">Cintura desde el inicio</span>
+          <span className="chico">({num(r.cintura.desde.cintura)} cm el {fmt(r.cintura.desde.fecha)})</span>
+        </div>}
+    </div>
+
+    <div className="card">
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <h3>Peso</h3>
+        <div className="rangos">
+          {RANGOS_GRAF.map(([k, t]) => <button key={k} className={'chip' + (rango === k ? ' on' : '')}
+            onClick={() => setRango(k)}>{t}</button>)}
+        </div>
+      </div>
+      <GraficoCorporal puntos={pesos} linea={prom} unidad="kg" etiqueta="Peso" />
+      {pesos.length > 1 && <div className="leyenda">
+        <span><i className="punto-ley" style={{ background: 'var(--acento)' }} />Peso diario</span>
+        <span><i style={{ background: 'var(--tinta)' }} />Promedio 7 días</span></div>}
+    </div>
+
+    {(cint.length > 0 || cue.length > 0) &&
+      <div className="card">
+        <h3>Cintura</h3>
+        <GraficoCorporal puntos={cint} unidad="cm" etiqueta="Cintura" />
+        <h3 style={{ marginTop: 14 }}>Cuello</h3>
+        <GraficoCorporal puntos={cue} unidad="cm" etiqueta="Cuello" />
+      </div>}
+
+    <div className="card">
+      <div className="row">
+        <h3>{esPT ? 'Todos los registros' : 'Historial'}</h3>
+        {esPT && <button className="btn linea chico" onClick={exportar}>Exportar CSV</button>}
+      </div>
+      {esPT
+        ? <div className="tabla-ancha"><table className="tabla tabla-corp">
+            <thead><tr><th>Fecha</th><th>Peso</th><th>Cintura</th><th>Cuello</th><th>Nota</th></tr></thead>
+            <tbody>{(todos ? historial : historial.slice(0, 30)).map(x => (
+              <tr key={x.fecha}><td>{fmt(x.fecha)}{x.fecha.slice(0, 4) !== hoy.slice(0, 4) ? '/' + x.fecha.slice(2, 4) : ''}</td>
+                <td><b>{num(x.peso)}</b></td><td>{num(x.cintura)}</td><td>{num(x.cuello)}</td>
+                <td className="chico">{[x.nota, x.origen === 'cuestionario' ? 'del cuestionario' : null].filter(Boolean).join(' · ')}</td></tr>))}
+            </tbody></table></div>
+        : <div className="hist-corp">
+            {(todos ? historial : historial.slice(0, 15)).map(x => (
+              <div className="fila" key={x.fecha}>
+                <span className="fecha">{fmt(x.fecha)}</span>
+                <span className="vals">
+                  {x.peso != null && <b>{num(x.peso)} kg</b>}
+                  {x.cintura != null && <span>{x.peso != null ? ' · ' : ''}cintura {num(x.cintura)}</span>}
+                  {x.cuello != null && <span>{x.peso != null || x.cintura != null ? ' · ' : ''}cuello {num(x.cuello)}</span>}
+                  {x.nota && <span className="chico" style={{ display: 'block' }}>{x.nota}</span>}
+                </span>
+                {editar && <button className="btn linea chico" onClick={() => editar(x.fecha)}>Editar</button>}
+              </div>))}
+          </div>}
+      {historial.length > (esPT ? 30 : 15) &&
+        <button className="agregar-nota" onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : 'Ver los ' + historial.length + ' registros'}</button>}
+    </div>
+  </div>);
+}
+
+/* ---------- cuestionario: reglas compartidas ----------
+   Las mismas que valida el servidor, para avisar antes de mandar. */
+const TIPOS_PREG = [['texto_corto', 'Texto corto'], ['texto_largo', 'Texto largo'], ['numero', 'Número'],
+                    ['si_no', 'Sí / No'], ['opcion_unica', 'Opción única (desplegable)'], ['hora', 'Hora']];
+const nombreTipo = t => ((TIPOS_PREG.find(x => x[0] === t) || [])[1] || t).replace(' (desplegable)', '');
+const ESTADO_CUEST = {
+  no_enviado: ['No enviado', ''], pendiente: ['Pendiente', 'aviso'], en_progreso: ['En progreso', 'aviso'],
+  completado: ['Completado', 'listo'], actualizacion: ['Actualización pendiente', 'aviso']
+};
+function visiblesCuest(preguntas, resp) {
+  const porKey = new Map(preguntas.map(p => [p.key, p]));
+  const memo = {};
+  const ver = (p, prof) => {
+    if (memo[p.key] !== undefined) return memo[p.key];
+    if (!p.condicion) return (memo[p.key] = true);
+    const ref = porKey.get(p.condicion.pregunta);
+    if (!ref || prof > 50) return (memo[p.key] = true);
+    const v = ver(ref, prof + 1) ? resp[ref.key] : null;
+    const hay = v != null && String(v) !== '';
+    const igual = hay && String(v) === p.condicion.valor;
+    return (memo[p.key] = p.condicion.operador === 'distinto' ? hay && !igual : igual);
+  };
+  return new Set(preguntas.filter(p => ver(p, 0)).map(p => p.key));
+}
+function errorDeRespuesta(p, v) {
+  const vacio = v == null || String(v).trim() === '';
+  if (vacio) return p.obligatoria ? 'Completá esta respuesta para seguir.' : null;
+  if (p.tipo === 'numero') {
+    const n = Number(String(v).trim().replace(',', '.'));
+    if (!isFinite(n)) return 'Escribí solo el número.';
+    if ((p.min != null && n < p.min) || (p.max != null && n > p.max))
+      return `Revisá este número: tiene que estar entre ${p.min ?? '…'} y ${p.max ?? '…'}${p.unidad ? ' ' + p.unidad : ''}.`;
+  }
+  if (p.tipo === 'hora' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v))) return 'Poné la hora como 07:30.';
+  if (p.tipo === 'texto_corto' && String(v).length > 200) return 'Puede tener hasta 200 caracteres.';
+  if (p.tipo === 'texto_largo' && String(v).length > 2000) return 'Puede tener hasta 2000 caracteres.';
+  return null;
+}
+const textoRespuesta = x => x.valor == null || x.valor === '' ? '—'
+  : x.tipo === 'numero' ? num(x.valor, 3) + (x.unidad ? ' ' + x.unidad : '') : String(x.valor);
+const esDestacada = x => x.valor != null && x.valor !== '' && (
+  (x.destacar_si && String(x.valor) === x.destacar_si) ||
+  (x.destacar_si_no_vacio_distinto_de != null && String(x.valor).trim() &&
+   String(x.valor).trim().toLowerCase() !== String(x.destacar_si_no_vacio_distinto_de).toLowerCase()));
+
+// Respuestas de un envío (la "foto" con el texto de cada pregunta), agrupadas por sección.
+function RespuestasCuestionario({ foto, conVacias }) {
+  const secciones = [];
+  for (const x of foto) {
+    if (x.valor == null && !conVacias) continue;
+    let s = secciones.find(y => y.key === x.seccion);
+    if (!s) secciones.push(s = { key: x.seccion, titulo: x.seccion_titulo, items: [] });
+    s.items.push(x);
+  }
+  if (!secciones.length) return <p className="suave">No hay respuestas.</p>;
+  return (<div>{secciones.map(s => (
+    <div className="resp-seccion" key={s.key}>
+      <div className="row"><h3>{s.titulo}</h3></div>
+      {s.items.map(x => (
+        <div key={x.key} className={'resp' + (esDestacada(x) ? ' destacada' : '') + (x.valor == null ? ' sin' : '')}>
+          <div className="preg">{x.texto}</div>
+          <div className="val">{textoRespuesta(x)}</div>
+        </div>))}
+    </div>))}</div>);
+}
+
+// "A tener en cuenta": lo que el entrenador necesita a mano para armar el plan.
+function TenerEnCuenta({ foto }) {
+  const v = Object.fromEntries(foto.map(x => [x.key, x]));
+  const val = k => v[k] && v[k].valor != null ? String(v[k].valor) : null;
+  const datos = [
+    val('objetivo') && 'Objetivo: ' + val('objetivo'),
+    val('nivel_actividad') && val('nivel_actividad').split(':')[0],
+    val('dias_por_semana') && 'Puede entrenar ' + val('dias_por_semana') + ' días/semana',
+    val('pesas') === 'No' ? 'No entrena con pesas' : val('pesas_antiguedad') && 'Pesas: ' + val('pesas_antiguedad').toLowerCase()
+  ].filter(Boolean);
+  // Lo que se marcó para destacar, con su detalle si lo tiene (alergia: Sí -> "lactosa").
+  const etiquetas = { alergia: 'Intolerancia o alergia', restriccion: 'Restricción', lesiones: 'Lesión' };
+  const ojo = foto.filter(esDestacada).map(x => {
+    const detalle = foto.find(y => y.valor != null && y.key !== x.key && y.key.startsWith(x.key + '_'));
+    const txt = detalle ? String(detalle.valor) : x.tipo === 'si_no' ? x.valor : String(x.valor);
+    return (etiquetas[x.key] || x.texto.replace(/[¿?]/g, '')) + ': ' + txt;
+  });
+  if (!datos.length && !ojo.length) return null;
+  return (<div className="card">
+    <h3>A tener en cuenta</h3>
+    <div className="chips">
+      {datos.map(t => <span key={t} className="chip-dato">{t}</span>)}
+      {ojo.map(t => <span key={t} className="chip-dato ojo">{t}</span>)}
+    </div>
+  </div>);
+}
+
 /* Modo claro u oscuro. Respeta lo que tenga configurado el celular
    la primera vez, y después manda la elección del usuario. */
 const TEMA = 'smarttrainner_tema';
@@ -1104,8 +1652,9 @@ function ProveedorAviso({ children }) {
     setTimeout(() => setMensajes(m => m.filter(x => x.id !== id)), 3600);
   }, []);
 
-  const confirmar = useCallback((texto, detalle, etiqueta) =>
-    new Promise(res => setPregunta({ texto, detalle, etiqueta: etiqueta || 'Sí, dale', res })), []);
+  // opciones: { no: texto del botón para volver, suave: true si no es algo que borra }
+  const confirmar = useCallback((texto, detalle, etiqueta, opciones) =>
+    new Promise(res => setPregunta(Object.assign({ texto, detalle, etiqueta: etiqueta || 'Sí, dale', res }, opciones || {}))), []);
 
   // Memorizado: si no, cambia en cada render y hace recargar datos en bucle.
   const valor = useMemo(() => ({ avisar, confirmar }), [avisar, confirmar]);
@@ -1121,10 +1670,10 @@ function ProveedorAviso({ children }) {
           <div className="modal" onClick={e => e.stopPropagation()}>
             <h3>{pregunta.texto}</h3>
             {pregunta.detalle && <p className="sub">{pregunta.detalle}</p>}
-            <button className="btn riesgo" onClick={() => { pregunta.res(true); setPregunta(null); }}>
+            <button className={'btn' + (pregunta.suave ? '' : ' riesgo')} onClick={() => { pregunta.res(true); setPregunta(null); }}>
               {pregunta.etiqueta}</button>
             <button className="btn linea" style={{ marginTop: 10 }}
-              onClick={() => { pregunta.res(false); setPregunta(null); }}>Mejor no</button>
+              onClick={() => { pregunta.res(false); setPregunta(null); }}>{pregunta.no || 'Mejor no'}</button>
           </div>
         </div>}
     </Aviso.Provider>);
@@ -1558,6 +2107,7 @@ function Alumnos({ clientes, recargar, abrir, recargarTurnos, alImportar, irAAyu
   const [importar, setImportar] = useState(false);
   const [tope, setTope] = useState(null);
   const [busq, setBusq] = useState('');
+  const [enviarVarios, setEnviarVarios] = useState(false);
   const { avisar } = usarAviso();
 
   async function crear(f) {
@@ -1601,6 +2151,8 @@ function Alumnos({ clientes, recargar, abrir, recargarTurnos, alImportar, irAAyu
     </div>
     <div className="barra-sup">
       <button className="btn linea chico" onClick={() => setImportar(true)}>Importar datos desde Excel</button>
+      {clientes.some(c => (c.cuestionario || {}).estado === 'no_enviado') &&
+        <button className="btn linea chico" onClick={() => setEnviarVarios(true)}>Enviar cuestionario</button>}
       {clientes.length > 5 &&
         <input className="buscador" value={busq} onChange={e => setBusq(e.target.value)}
           placeholder="Buscar alumno" />}
@@ -1621,9 +2173,11 @@ function Alumnos({ clientes, recargar, abrir, recargarTurnos, alImportar, irAAyu
               <span className={'globo ' + est.clase}>{est.texto}</span>
             </div>
             <Progreso cliente={c} />
+            <IndicadoresAlumno c={c} />
           </div>);
       })}
     </div>
+    {enviarVarios && <EnviarCuestionarioVarios clientes={clientes} cerrar={() => setEnviarVarios(false)} alTerminar={recargar} />}
     {!visibles.length && !!clientes.length &&
       <p className="suave">Ningún alumno coincide con "{busq}".</p>}
 
@@ -1632,6 +2186,25 @@ function Alumnos({ clientes, recargar, abrir, recargarTurnos, alImportar, irAAyu
       alTerminar={async () => { await recargar(); await recargarTurnos(); if (alImportar) await alImportar(); }} />}
     {tope && <Tope texto={tope} cerrar={() => setTope(null)} irAAyuda={irAAyuda} />}
   </div>);
+}
+
+/* Cuestionario y último pesaje en la tarjeta del alumno. */
+function IndicadoresAlumno({ c }) {
+  const q = c.cuestionario || { estado: 'no_enviado' };
+  const k = c.corporal || {};
+  const [txt, cls] = ESTADO_CUEST[q.estado] || ESTADO_CUEST.no_enviado;
+  const hoyA = hoyISO();
+  const tend = k.tendencia;
+  return (
+    <div className="indicadores">
+      <span className={'globo ' + cls}>{q.estado === 'no_enviado' ? 'Cuestionario no enviado' : txt}</span>
+      {q.nuevo && <span className="globo nuevo">Nuevo</span>}
+      {k.ultimo_peso != null &&
+        <span>{hace(k.fecha_peso, hoyA).replace(/^h/, 'H').replace(/^a/, 'A')} · <b>{num(k.ultimo_peso)} kg</b></span>}
+      {tend != null && tend !== 0 && <span className="tend" title="Promedio de esta semana contra la anterior">
+        {tend < 0 ? '▼' : '▲'} {num(Math.abs(tend))} kg</span>}
+      {k.dias_sin_registrar > 3 && <span className="alerta-txt">Sin registrar hace {k.dias_sin_registrar} días</span>}
+    </div>);
 }
 
 /* Aviso de tope del plan: explica y ofrece el paso siguiente. */
@@ -1970,6 +2543,847 @@ function CobrosAlumno({ cliente, pagos, pagar, recargar }) {
     </div>);
 }
 
+/* ---------- subida de PDFs ----------
+   Va con XMLHttpRequest (y no fetch) para poder mostrar la barra de progreso. */
+const MAL_PDF = 'Solo se pueden subir archivos PDF de hasta 15 MB.';
+function subirPDF(ruta, archivo, progreso) {
+  return new Promise((ok, mal) => {
+    if (!archivo) { mal(new Error('Elegí un archivo.')); return; }
+    if (archivo.size > 15 * 1048576 || !(/pdf$/i.test(archivo.type || '') || /\.pdf$/i.test(archivo.name || '')))
+      { mal(new Error(MAL_PDF)); return; }
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api' + ruta);
+    x.setRequestHeader('Content-Type', 'application/pdf');
+    x.setRequestHeader('X-ST', '1');
+    x.setRequestHeader('X-Nombre', encodeURIComponent(archivo.name || 'documento.pdf'));
+    x.upload.onprogress = e => { if (e.lengthComputable && progreso) progreso(e.loaded / e.total); };
+    x.onload = () => {
+      let d = {};
+      try { d = JSON.parse(x.responseText); } catch { /* respuesta vacía */ }
+      if (x.status >= 200 && x.status < 300) ok(d);
+      else { if (x.status === 401 && sesionActiva) location.reload(); mal(new Error(d.error || 'No pudimos subir el archivo.')); }
+    };
+    x.onerror = () => mal(new Error('Se cortó la conexión mientras se subía. Probá de nuevo.'));
+    x.send(archivo);
+  });
+}
+
+function usarSubida(ruta, alSubir) {
+  const [avance, setAvance] = useState(null);
+  const { avisar } = usarAviso();
+  async function subir(f) {
+    if (!f || avance !== null) return;
+    setAvance(0);
+    try { const d = await subirPDF(ruta, f, setAvance); avisar('Archivo subido. Ya lo puede ver.'); if (alSubir) await alSubir(d); }
+    catch (e) { avisar(e.message, 'mal'); }
+    finally { setAvance(null); }
+  }
+  return [avance, subir];
+}
+
+function ZonaSubir({ ruta, alSubir, texto }) {
+  const [encima, setEncima] = useState(false);
+  const [avance, subir] = usarSubida(ruta, alSubir);
+  return (
+    <label className={'zona-subir' + (encima ? ' encima' : '')}
+      onDragOver={e => { e.preventDefault(); setEncima(true); }} onDragLeave={() => setEncima(false)}
+      onDrop={e => { e.preventDefault(); setEncima(false); subir(e.dataTransfer.files[0]); }}>
+      <input type="file" accept="application/pdf,.pdf" onChange={e => { subir(e.target.files[0]); e.target.value = ''; }} />
+      {avance === null
+        ? <><b>{texto || 'Arrastrá el PDF acá o elegí un archivo'}</b>
+            <span className="chico" style={{ display: 'block', marginTop: 2 }}>Solo PDF, hasta 15 MB</span></>
+        : <><b>Subiendo... {Math.round(avance * 100)}%</b>
+            <div className="barra-progreso"><i style={{ width: avance * 100 + '%' }} /></div></>}
+    </label>);
+}
+
+function BotonSubir({ ruta, alSubir, children }) {
+  const [avance, subir] = usarSubida(ruta, alSubir);
+  return (
+    <label className="btn linea chico" style={{ display: 'inline-block', marginBottom: 0, cursor: 'pointer' }}>
+      <input type="file" accept="application/pdf,.pdf" style={{ display: 'none' }} disabled={avance !== null}
+        onChange={e => { subir(e.target.files[0]); e.target.value = ''; }} />
+      {avance === null ? children : 'Subiendo ' + Math.round(avance * 100) + '%'}
+    </label>);
+}
+
+// Un PDF cargado: nombre, si lo vio, nota para el alumno y acciones. El historial va abajo.
+function TarjetaDoc({ doc, ruta, recargar, vistoTexto, borrarTexto, historial, conNota = true }) {
+  const [ver, setVer] = useState(false);
+  const [nota, setNota] = useState(doc.nota || '');
+  const [verHist, setVerHist] = useState(false);
+  const { avisar, confirmar } = usarAviso();
+  useEffect(() => { setNota(doc.nota || ''); }, [doc.id, doc.nota]);
+
+  async function guardarNota() {
+    try { await api('/documentos/' + doc.id, { method: 'PATCH', body: { nota } }); avisar('Nota guardada'); recargar(); }
+    catch (e) { avisar(e.message, 'mal'); }
+  }
+  async function eliminar() {
+    if (!await confirmar(borrarTexto || '¿Eliminamos este documento?', 'Va a dejar de verlo en la app. Las versiones anteriores quedan en el historial.', 'Sí, eliminar')) return;
+    try { await api('/documentos/' + doc.id, { method: 'DELETE' }); avisar('Documento eliminado'); recargar(); }
+    catch (e) { avisar(e.message, 'mal'); }
+  }
+  async function restaurar(h) {
+    if (!await confirmar('¿Volvemos a esta versión?', h.nombre + ' pasa a ser la que ve. La actual queda en el historial.', 'Sí, restaurar', { suave: true })) return;
+    try { await api('/documentos/' + h.id + '/restaurar', { method: 'POST' }); avisar('Versión restaurada'); recargar(); }
+    catch (e) { avisar(e.message, 'mal'); }
+  }
+
+  return (<div>
+    <div className="doc">
+      <span className="icono">PDF</span>
+      <div className="que"><b>{doc.nombre}</b>
+        <span className="chico">{pesoArchivo(doc.tamano)} · Subido el {fmt(doc.subido.slice(0, 10))}</span></div>
+    </div>
+    {vistoTexto && <p className={'visto ' + (vistoTexto.startsWith('✓') ? 'si' : 'no')}>{vistoTexto}</p>}
+    {conNota && <div style={{ marginTop: 12 }}>
+      <label style={{ marginBottom: 6 }}>Nota para el alumno (opcional)
+        <textarea rows="2" maxLength={500} value={nota} onChange={e => setNota(e.target.value)}
+          placeholder="Ej: Arrancá el lunes. Si no conseguís algo, mirá los reemplazos de la pág. 3." /></label>
+      {nota !== (doc.nota || '') && <button className="btn chico" onClick={guardarNota}>Guardar nota</button>}
+    </div>}
+    <div className="acciones" style={{ marginTop: 12 }}>
+      <button className="btn linea chico" onClick={() => setVer(true)}>Ver</button>
+      <BotonSubir ruta={ruta} alSubir={recargar}>Reemplazar</BotonSubir>
+      <button className="btn riesgo chico" onClick={eliminar}>Eliminar</button>
+    </div>
+    {!!(historial && historial.length) && <div style={{ marginTop: 10 }}>
+      <button className="agregar-nota" onClick={() => setVerHist(!verHist)}>
+        {verHist ? 'Ocultar historial' : 'Historial (' + historial.length + ')'}</button>
+      {verHist && historial.map(h => (
+        <div className="fila-hoy" key={h.id}>
+          <div className="quien"><b>{h.nombre}</b><span className="chico">Subido el {fmt(h.subido.slice(0, 10))} · {pesoArchivo(h.tamano)}</span></div>
+          <div className="acciones">
+            <a className="btn linea chico" href={'/api/documentos/' + h.id + '/archivo?descargar=1'} download={h.nombre}>Descargar</a>
+            <button className="btn linea chico" onClick={() => restaurar(h)}>Restaurar</button>
+          </div>
+        </div>))}
+    </div>}
+    {ver && <Modal titulo={doc.nombre} cerrar={() => setVer(false)}>
+      <VisorPDF url={'/api/documentos/' + doc.id + '/archivo'} nombre={doc.nombre} />
+    </Modal>}
+  </div>);
+}
+
+const textoVisto = (v, quien) => v && v.primera ? '✓ Visto por ' + (quien || 'el alumno') + ' el ' + cuandoFue(v.primera) : 'Todavía no lo abrió';
+
+/* Ficha → Documentos: plan nutricional y guía "Cómo empezar" de este alumno. */
+function DocumentosPT({ cliente }) {
+  const [d, setD] = useState(null);
+  const { avisar, confirmar } = usarAviso();
+  const nombre = primerNombre(cliente.nombre);
+  const cargar = useCallback(async () => {
+    try { setD(await api('/clientes/' + cliente.id + '/documentos')); } catch (e) { avisar(e.message, 'mal'); }
+  }, [cliente.id, avisar]);
+  useEffect(() => { cargar(); }, [cargar]);
+  if (!d) return <p className="suave">Cargando...</p>;
+
+  async function volverGeneral() {
+    if (!await confirmar('¿Volvemos a la guía general?', 'La guía específica de ' + nombre + ' se elimina y pasa a ver la general.', 'Sí, volver', { suave: true })) return;
+    try { await api('/documentos/' + d.guia.propia.id, { method: 'DELETE' }); avisar('Ahora ve la guía general'); cargar(); }
+    catch (e) { avisar(e.message, 'mal'); }
+  }
+  const rutaNutri = '/clientes/' + cliente.id + '/documentos/nutricion', rutaGuia = '/clientes/' + cliente.id + '/documentos/guia';
+
+  return (<div>
+    <div className="card">
+      <h3>Plan nutricional</h3>
+      {d.nutricion.vigente
+        ? <TarjetaDoc doc={d.nutricion.vigente} ruta={rutaNutri} recargar={cargar} historial={d.nutricion.historial}
+            vistoTexto={textoVisto(d.nutricion.vigente.visto, nombre)}
+            borrarTexto={'¿Eliminar el plan nutricional de ' + nombre + '?'} />
+        : <>
+            <p className="suave" style={{ marginTop: 4 }}>Subí su plan en PDF y lo ve dentro de su app, sin buscarlo en WhatsApp.</p>
+            <ZonaSubir ruta={rutaNutri} alSubir={cargar} />
+            {!!d.nutricion.historial.length &&
+              <TarjetaHistorial historial={d.nutricion.historial} recargar={cargar} />}
+          </>}
+    </div>
+
+    <div className="card">
+      <h3>Cómo empezar</h3>
+      {d.guia.propia
+        ? <>
+            <p className="chico" style={{ marginTop: 4 }}>Guía específica para {nombre} (ve esta en lugar de la general).</p>
+            <TarjetaDoc doc={d.guia.propia} ruta={rutaGuia} recargar={cargar} historial={d.guia.historial}
+              vistoTexto={textoVisto(d.guia.propia.visto, nombre)} borrarTexto="¿Eliminamos su guía específica?" />
+            {d.guia.general && <button className="btn linea chico" style={{ marginTop: 10 }} onClick={volverGeneral}>
+              Volver a la guía general</button>}
+          </>
+        : d.guia.general
+          ? <>
+              <p className="chico" style={{ marginTop: 4 }}>Usando la guía general (se cambia en Configuración).</p>
+              <div className="doc">
+                <span className="icono">PDF</span>
+                <div className="que"><b>{d.guia.general.nombre}</b>
+                  <span className="chico">{pesoArchivo(d.guia.general.tamano)} · Configuración → Guía general</span></div>
+              </div>
+              <p className={'visto ' + (d.guia.general.visto ? 'si' : 'no')}>{textoVisto(d.guia.general.visto, nombre).replace('lo abrió', 'la abrió')}</p>
+              <p className="chico" style={{ marginTop: 14 }}>¿Necesita otra? (por ejemplo, una para novatos)</p>
+              <ZonaSubir ruta={rutaGuia} alSubir={cargar} texto="Subir una guía específica para este alumno" />
+            </>
+          : <>
+              <p className="suave" style={{ marginTop: 4 }}>Todavía no cargaste la guía general: subila en Configuración y la ven todos.
+                También podés subir una solo para {nombre}.</p>
+              <ZonaSubir ruta={rutaGuia} alSubir={cargar} texto="Subir una guía para este alumno" />
+            </>}
+    </div>
+  </div>);
+}
+
+// Historial suelto (cuando no hay ninguno vigente).
+function TarjetaHistorial({ historial, recargar }) {
+  const { avisar } = usarAviso();
+  return (<div style={{ marginTop: 12 }}>
+    <p className="chico">Versiones anteriores</p>
+    {historial.map(h => (
+      <div className="fila-hoy" key={h.id}>
+        <div className="quien"><b>{h.nombre}</b><span className="chico">Subido el {fmt(h.subido.slice(0, 10))}</span></div>
+        <div className="acciones">
+          <a className="btn linea chico" href={'/api/documentos/' + h.id + '/archivo?descargar=1'} download={h.nombre}>Descargar</a>
+          <button className="btn linea chico" onClick={async () => {
+            try { await api('/documentos/' + h.id + '/restaurar', { method: 'POST' }); avisar('Versión restaurada'); recargar(); }
+            catch (e) { avisar(e.message, 'mal'); } }}>Restaurar</button>
+        </div>
+      </div>))}
+  </div>);
+}
+
+/* ---------- semana por semana (entrenador) ----------
+   Cada semana de la rutina con lo que anotó el alumno, y una nota por ejercicio
+   que el alumno ve en esa semana, aunque todavía no haya llegado. */
+function UltimaVez({ ultima, titulo }) {
+  return (<div className="ultima-vez">
+    {titulo || 'La última vez'} ({diaCorto(ultima.fecha)}):
+    <div className="series-ant">{ultima.series.map((s, i) =>
+      <span key={i}><b>{num(s.kg, 2)}</b> kg × <b>{s.reps}</b></span>)}</div>
+  </div>);
+}
+
+function EjercicioSemanaPT({ item, series, obs, ultima, nota, semana, etiqueta, alGuardar }) {
+  const [editando, setEditando] = useState(false);
+  const [texto, setTexto] = useState(nota);
+  const [guardando, setGuardando] = useState(false);
+  const { avisar } = usarAviso();
+  useEffect(() => { setTexto(nota); }, [nota]);
+
+  async function guardar() {
+    setGuardando(true);
+    try {
+      await api('/items/' + item.id + '/nota-semana', { method: 'PUT', body: { semana, texto } });
+      avisar(texto.trim() ? 'Nota guardada: la ve en su semana ' + semana : 'Nota borrada');
+      setEditando(false); alGuardar();
+    } catch (e) { avisar(e.message, 'mal'); } finally { setGuardando(false); }
+  }
+
+  return (<div className={'ej' + (etiqueta ? ' en-bloque' : '')}>
+    <div className="ej-top">
+      <div>
+        {etiqueta && <span className="etiqueta-bloque">{etiqueta}</span>}
+        <b>{item.ejercicio}</b>
+        {item.nota && <div className="chico">{item.nota}</div>}
+        <Prescripcion item={item} />
+      </div>
+      <div className="series">{item.series}×{item.reps}</div>
+    </div>
+    {series.length
+      ? <div className="hizo">{series.map(s => <span key={s.id}><i>{s.numero || '·'}</i>{num(s.kg, 2)} kg × {s.reps}</span>)}</div>
+      : <p className="chico" style={{ marginTop: 6 }}>Todavía no anotó nada esta semana.</p>}
+    {ultima && <UltimaVez ultima={ultima} />}
+    {obs.map(o => <div className="observacion" key={o.id}><b>Dijo el alumno ({fmt(o.fecha)})</b><p>{o.texto}</p></div>)}
+    {editando
+      ? <div className="nota-alumno">
+          <label>Nota para la semana {semana}
+            <textarea rows="2" autoFocus maxLength={500} value={texto} onChange={e => setTexto(e.target.value)}
+              placeholder="Ej: esta semana subí a 50 kg y bajá las reps a 8" /></label>
+          <div className="acciones">
+            <button className="btn chico" onClick={guardar} disabled={guardando}>{guardando ? 'Guardando...' : 'Guardar nota'}</button>
+            <button className="btn linea chico" onClick={() => { setTexto(nota); setEditando(false); }}>Cancelar</button>
+          </div>
+        </div>
+      : nota
+        ? <div className="nota-profe"><b>Tu nota para la semana {semana}</b>{nota}
+            <div><button className="agregar-nota" onClick={() => setEditando(true)}>Editar nota</button></div></div>
+        : <button className="agregar-nota" onClick={() => setEditando(true)}>+ Dejarle una nota para esta semana</button>}
+  </div>);
+}
+
+function SemanaPorSemana({ cliente }) {
+  const [rutinaId, setRutinaId] = useState(null);
+  const [semana, setSemana] = useState(null);
+  const [d, setD] = useState(null);
+  const [error, setError] = useState('');
+
+  const cargar = useCallback(async () => {
+    const q = [rutinaId ? 'rutina=' + rutinaId : '', semana ? 'semana=' + semana : ''].filter(Boolean).join('&');
+    try { setD(await api('/clientes/' + cliente.id + '/semana' + (q ? '?' + q : ''))); setError(''); }
+    catch (e) { setError(e.message); }
+  }, [cliente.id, rutinaId, semana]);
+  useEffect(() => { cargar(); }, [cargar]);
+
+  if (error) return <div className="vacio"><p>{error}</p></div>;
+  if (!d) return <p className="suave">Cargando...</p>;
+  const notaDe = it => (d.notas.find(n => n.item_id === it.id) || {}).texto || '';
+  const seriesDe = it => d.series.filter(s => s.item_id === it.id).sort((a, b) => (a.numero || 0) - (b.numero || 0));
+  const obsDe = it => d.observaciones.filter(o => o.item_id === it.id);
+  const sesionDe = dia => d.sesiones.find(s => s.dia_id === dia.id);
+  const ir = n => setSemana(Math.max(1, Math.min(d.semanas_totales, n)));
+
+  return (<div>
+    <p className="suave" style={{ marginBottom: 12 }}>
+      Mirá semana por semana lo que anotó y dejale una nota debajo de cada ejercicio. La ve en su rutina esa semana,
+      aunque todavía no haya llegado.</p>
+    {d.rutinas.length > 1 &&
+      <label>Rutina
+        <select value={d.rutina.id} onChange={e => { setRutinaId(e.target.value); setSemana(null); }}>
+          {d.rutinas.map((r, i) => <option key={r.id} value={r.id}>{r.nombre}{i === 0 ? ' (la actual)' : ' · desde el ' + fmt(r.inicio)}</option>)}
+        </select></label>}
+    <div className="navsemana">
+      <button className="mini" onClick={() => ir(d.semana - 1)} disabled={d.semana <= 1} title="Semana anterior">‹</button>
+      <div className="centro-sem">
+        <b>Semana {d.semana}</b>
+        {d.actual && (d.semana === d.semana_en_curso
+          ? <span className="globo ok">la que está haciendo</span>
+          : d.semana < d.semana_en_curso ? <span className="globo">ya pasó</span>
+          : <span className="globo aviso">todavía no llegó</span>)}
+      </div>
+      <button className="mini" onClick={() => ir(d.semana + 1)} disabled={d.semana >= d.semanas_totales} title="Semana siguiente">›</button>
+    </div>
+    <div className="row" style={{ marginBottom: 12 }}>
+      <span className="chico">{d.inicio_semana ? 'Del ' + fmt(d.inicio_semana) + ' al ' + fmt(sumarDiasISO(d.inicio_semana, 6)) : d.rutina.nombre}</span>
+      {d.actual && d.semana !== d.semana_en_curso &&
+        <button className="agregar-nota" onClick={() => setSemana(d.semana_en_curso)}>Ir a la semana en curso</button>}
+    </div>
+    {!d.rutina.dias.length && <div className="vacio"><p>Esta rutina no tiene días todavía.</p></div>}
+    {d.rutina.dias.map((dia, i) => {
+      const ses = sesionDe(dia), etiquetas = etiquetasBloque(dia.items);
+      return (
+        <div className="dia" key={dia.id}>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <h3>{dia.nombre || 'Día ' + (i + 1)}</h3>
+            {ses && <span className="globo listo">✓ Terminado el {fmt(ses.fecha)}{ses.esfuerzo ? ' · esfuerzo ' + ses.esfuerzo + '/10' : ''}</span>}
+          </div>
+          {ses && ses.nota && <p className="chico" style={{ marginTop: 4 }}>"{ses.nota}"</p>}
+          {!dia.items.length && <p className="chico" style={{ marginTop: 6 }}>Sin ejercicios.</p>}
+          {dia.items.map(it => (
+            <EjercicioSemanaPT key={it.id + '-' + d.semana} item={it} series={seriesDe(it)} obs={obsDe(it)}
+              ultima={d.ultima_vez[it.id]} nota={notaDe(it)} semana={d.semana} etiqueta={etiquetas[it.id]} alGuardar={cargar} />))}
+        </div>); })}
+  </div>);
+}
+
+/* Ficha → Registro corporal (solo lectura). */
+function RegistroPT({ cliente }) {
+  const [d, setD] = useState(null);
+  const { avisar } = usarAviso();
+  useEffect(() => {
+    api('/clientes/' + cliente.id + '/registro').then(setD).catch(e => avisar(e.message, 'mal'));
+  }, [cliente.id, avisar]);
+  if (!d) return <p className="suave">Cargando...</p>;
+  return <VistaCorporal registros={d.registros} hoy={d.hoy} esPT nombre={cliente.nombre} />;
+}
+
+/* ---------- cuestionario (entrenador) ---------- */
+function ImpresionCuestionario({ cliente, envio, cerrar, perfil }) {
+  useEffect(() => { const t = setTimeout(() => window.print(), 300); return () => clearTimeout(t); }, []);
+  return (
+    <div className="hoja-impresa">
+      <div className="no-imprimir" style={{ marginBottom: 16 }}>
+        <button className="btn" onClick={() => window.print()}>Imprimir o guardar en PDF</button>
+        <button className="btn linea" style={{ marginTop: 8 }} onClick={cerrar}>Volver</button>
+      </div>
+      <CabezaMarca perfil={perfil} />
+      <h1>{cliente.nombre}</h1>
+      <p className="sub-impresa">Cuestionario de individualización · versión {envio.version} · enviado el {fechaCompleta(envio.enviado)}</p>
+      <TenerEnCuenta foto={envio.respuestas} />
+      <RespuestasCuestionario foto={envio.respuestas} />
+      <p className="pie-impreso">SmartTrainner</p>
+    </div>);
+}
+
+function CuestionarioPT({ cliente, alVer, perfil }) {
+  const [d, setD] = useState(null);
+  const [editar, setEditar] = useState(false);
+  const [pedir, setPedir] = useState(null);
+  const [hist, setHist] = useState(null);       // 'lista' o un envío
+  const [imprimir, setImprimir] = useState(false);
+  const { avisar, confirmar } = usarAviso();
+  const nombre = primerNombre(cliente.nombre);
+
+  const cargar = useCallback(async () => {
+    try { setD(await api('/clientes/' + cliente.id + '/cuestionario')); } catch (e) { avisar(e.message, 'mal'); }
+  }, [cliente.id, avisar]);
+  useEffect(() => { cargar().then(() => { if (alVer) alVer(); }); }, [cargar]);
+
+  async function hacer(fn, ok) {
+    try { await fn(); if (ok) avisar(ok); await cargar(); return true; } catch (e) { avisar(e.message, 'mal'); return false; }
+  }
+  const enviar = obligatorio => hacer(() => api('/clientes/' + cliente.id + '/cuestionario/enviar', { method: 'POST', body: { obligatorio } }),
+    obligatorio ? 'Listo: lo va a completar la próxima vez que entre' : 'Listo: le aparece como aviso en su inicio');
+  const pedirActualizacion = (alcance, obligatorio) => hacer(async () => {
+    await api('/clientes/' + cliente.id + '/cuestionario/actualizacion', { method: 'POST', body: { alcance, obligatorio } });
+    setPedir(null);
+  }, alcance === 'todo' ? 'Le pedimos que revise el cuestionario completo' : 'Le pedimos que responda lo nuevo');
+
+  // Después de cambiar preguntas de un cuestionario ya respondido, se ofrece pedirle que las responda.
+  async function ofrecerActualizacion(cambiadas) {
+    if (!(cambiadas > 0) || !d.version || d.estado === 'actualizacion') return;
+    const si = await confirmar('¿Querés que ' + nombre + ' responda las preguntas nuevas o modificadas?',
+      cuantos(cambiadas, 'pregunta nueva o modificada', 'preguntas nuevas o modificadas') + '. Lo demás le aparece ya cargado.',
+      'Sí, pedírselo', { no: 'No, solo guardar', suave: true });
+    if (si) await pedirActualizacion('nuevas', false);
+  }
+  async function guardarPreguntas(c) {
+    const r = await api('/clientes/' + cliente.id + '/cuestionario', { method: 'PUT', body: c });
+    setEditar(false); avisar('Preguntas guardadas'); await cargar();
+    await ofrecerActualizacion(r.cambiadas);
+  }
+  async function restaurar() {
+    if (!await confirmar('¿Restauramos la plantilla base?', 'Se va a reemplazar el cuestionario de ' + nombre +
+      ' por tu plantilla base. Sus respuestas anteriores quedan en el historial.', 'Sí, restaurar')) return;
+    try {
+      const r = await api('/clientes/' + cliente.id + '/cuestionario/restaurar', { method: 'POST' });
+      avisar('Plantilla base restaurada'); await cargar(); await ofrecerActualizacion(r.cambiadas);
+    } catch (e) { avisar(e.message, 'mal'); }
+  }
+  async function sacar() {
+    if (!await confirmar('¿Le sacamos el cuestionario?', 'Queda como "No enviado" y no le aparece más. Se lo podés volver a mandar cuando quieras.', 'Sí, sacarlo')) return;
+    hacer(() => api('/clientes/' + cliente.id + '/cuestionario', { method: 'DELETE' }), 'Cuestionario sacado');
+  }
+  async function verEnvio(e) {
+    try { setHist(await api('/clientes/' + cliente.id + '/cuestionario/envios/' + e.id)); } catch (x) { avisar(x.message, 'mal'); }
+  }
+
+  if (!d) return <p className="suave">Cargando...</p>;
+  if (editar) return <EditorCuestionario inicial={d} titulo={'Cuestionario de ' + cliente.nombre}
+    aviso={'Estás editando el cuestionario de ' + cliente.nombre + '. Los cambios no afectan a otros alumnos ni a tu plantilla base.'}
+    guardar={guardarPreguntas} cerrar={() => setEditar(false)} />;
+  if (imprimir && d.ultimo) return <ImpresionCuestionario cliente={cliente} envio={d.ultimo} perfil={perfil} cerrar={() => setImprimir(false)} />;
+
+  if (d.estado === 'no_enviado') return (
+    <div className="card">
+      <h3>Todavía no le mandaste el cuestionario</h3>
+      <p className="suave" style={{ marginTop: 4 }}>Con sus respuestas (objetivo, horarios, alimentación, lesiones) armás el plan a su medida,
+        sin planillas ni WhatsApp. Son {d.preguntas.length} preguntas y se guarda solo mientras responde.</p>
+      <div className="acciones" style={{ marginTop: 12 }}>
+        <button className="btn chico" onClick={() => enviar(true)}>Enviar como obligatorio</button>
+        <button className="btn linea chico" onClick={() => enviar(false)}>Enviar como opcional</button>
+      </div>
+      <p className="chico" style={{ marginTop: 10 }}>Obligatorio: no puede usar el resto de la app hasta completarlo (puede cortar y seguir otro día).
+        Opcional: le aparece un aviso en su inicio.</p>
+    </div>);
+
+  const [txt, cls] = ESTADO_CUEST[d.estado] || ESTADO_CUEST.pendiente;
+  const explicacion = {
+    pendiente: (d.obligatorio ? 'Obligatorio' : 'Opcional') + ': se lo mandaste el ' + fmt((d.asignado || '').slice(0, 10)) + ' y todavía no lo empezó.',
+    en_progreso: 'Lo empezó el ' + fmt((d.empezado || '').slice(0, 10)) + ' y tiene respuestas guardadas.' + (d.obligatorio ? ' Es obligatorio.' : ''),
+    completado: 'Lo envió el ' + fechaCompleta(d.completado) + '.',
+    actualizacion: (d.alcance === 'todo' ? 'Le pediste que revise el cuestionario completo.'
+      : 'Le pediste que responda ' + cuantos((d.pendientes || []).length, 'pregunta nueva o modificada.', 'preguntas nuevas o modificadas.')) +
+      (d.obligatorio ? ' Es obligatorio: no puede usar la app hasta responder.' : ' Le aparece como aviso en su inicio.')
+  }[d.estado];
+
+  return (<div>
+    <div className="card">
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <span className={'globo ' + cls}>{txt}</span>
+        {d.version > 0 && <button className="agregar-nota" onClick={() => setHist('lista')}>
+          Versión {d.version} · Ver historial</button>}
+      </div>
+      <p className="chico" style={{ marginTop: 8 }}>{explicacion}</p>
+      <div className="acciones" style={{ marginTop: 12 }}>
+        <button className="btn linea chico" onClick={() => setEditar(true)}>Editar preguntas</button>
+        {d.version > 0 && d.estado === 'completado' &&
+          <button className="btn chico" onClick={() => setPedir({ alcance: d.cambiadas.length ? 'nuevas' : 'todo', obligatorio: false })}>
+            Pedir actualización</button>}
+        {d.estado === 'actualizacion' &&
+          <button className="btn linea chico" onClick={() => hacer(() => api('/clientes/' + cliente.id + '/cuestionario/actualizacion',
+            { method: 'DELETE' }), 'Pedido cancelado')}>Cancelar el pedido</button>}
+        {d.ultimo && <button className="btn linea chico" onClick={() => setImprimir(true)}>Descargar o imprimir</button>}
+        {d.estado !== 'completado' &&
+          <button className="btn linea chico" onClick={() => enviar(!d.obligatorio)}>
+            {d.obligatorio ? 'Hacerlo opcional' : 'Hacerlo obligatorio'}</button>}
+        <button className="btn linea chico" onClick={restaurar}>Restaurar plantilla base</button>
+        {d.version === 0 && <button className="btn riesgo chico" onClick={sacar}>Sacar el cuestionario</button>}
+      </div>
+    </div>
+
+    {d.ultimo
+      ? <>
+          <TenerEnCuenta foto={d.ultimo.respuestas} />
+          <div className="card"><RespuestasCuestionario foto={d.ultimo.respuestas} /></div>
+        </>
+      : <div className="vacio"><p>Cuando lo envíe, vas a ver acá sus respuestas agrupadas por sección.</p></div>}
+
+    {pedir &&
+      <Modal titulo="Pedir actualización" sub={'¿Qué querés que responda ' + nombre + '?'} cerrar={() => setPedir(null)}>
+        <div className="lista" style={{ marginTop: 0, marginBottom: 14 }}>
+          <label className="sel-alumno">
+            <input type="radio" name="alcance" checked={pedir.alcance === 'nuevas'} disabled={!d.cambiadas.length}
+              onChange={() => setPedir({ ...pedir, alcance: 'nuevas' })} />
+            <span>Solo lo nuevo o modificado {d.cambiadas.length ? '(' + d.cambiadas.length + ')' : '(no hay cambios)'}</span></label>
+          <label className="sel-alumno">
+            <input type="radio" name="alcance" checked={pedir.alcance === 'todo'} onChange={() => setPedir({ ...pedir, alcance: 'todo' })} />
+            <span>Que lo revise completo, con sus respuestas cargadas (útil al renovar)</span></label>
+        </div>
+        <label className="check" style={{ marginBottom: 16 }}>
+          <input type="checkbox" checked={pedir.obligatorio} onChange={e => setPedir({ ...pedir, obligatorio: e.target.checked })} />
+          Obligatorio (no puede usar la app hasta responder)</label>
+        <button className="btn" onClick={() => pedirActualizacion(pedir.alcance, pedir.obligatorio)}>Pedírselo</button>
+      </Modal>}
+
+    {hist &&
+      <Modal titulo={hist === 'lista' ? 'Historial del cuestionario' : 'Versión ' + hist.version}
+        sub={hist === 'lista' ? 'Cada envío guarda las preguntas como estaban en ese momento.' : 'Enviado el ' + fechaCompleta(hist.enviado)}
+        cerrar={() => setHist(null)}>
+        {hist === 'lista'
+          ? <div className="lista">{d.envios.map(e => (
+              <button className="op" key={e.id} onClick={() => verEnvio(e)}>
+                <b>Versión {e.version}</b> <span className="chico">{fechaCompleta(e.enviado)}</span></button>))}</div>
+          : <><RespuestasCuestionario foto={hist.respuestas} />
+              <button className="btn linea" style={{ marginTop: 14 }} onClick={() => setHist('lista')}>Volver al historial</button></>}
+      </Modal>}
+  </div>);
+}
+
+/* ---------- editor de preguntas (plantilla base o cuestionario de un alumno) ---------- */
+const claveNueva = p => p + '_' + Math.random().toString(36).slice(2, 8);
+const copiaProfunda = x => JSON.parse(JSON.stringify(x));
+
+function FormPregunta({ inicial, preguntas, secciones, guardar, cerrar }) {
+  const [p, setP] = useState(() => copiaProfunda(inicial));
+  const set = (k, v) => setP(x => ({ ...x, [k]: v }));
+  const [error, setError] = useState('');
+  // Solo puede depender de otra pregunta de Sí/No u opciones.
+  const posibles = preguntas.filter(q => q.key !== p.key && ['si_no', 'opcion_unica'].includes(q.tipo));
+  const ref = p.condicion ? preguntas.find(q => q.key === p.condicion.pregunta) : null;
+  const valoresDe = q => !q ? [] : q.tipo === 'si_no' ? ['Sí', 'No'] : (q.opciones || []).filter(Boolean);
+  const ops = p.opciones || [];
+
+  function listo() {
+    const t = String(p.texto || '').trim();
+    if (!t) { setError('Escribí la pregunta.'); return; }
+    const q = { ...p, texto: t };
+    if (q.tipo === 'opcion_unica') {
+      q.opciones = ops.map(o => String(o).trim()).filter(Boolean);
+      if (q.opciones.length < 2) { setError('Poné al menos dos opciones.'); return; }
+      if (new Set(q.opciones).size !== q.opciones.length) { setError('Hay opciones repetidas.'); return; }
+    } else delete q.opciones;
+    if (q.tipo !== 'numero') { delete q.unidad; delete q.min; delete q.max; delete q.decimales; delete q.vincula_registro; }
+    if (!['si_no', 'opcion_unica'].includes(q.tipo)) delete q.destacar_si;
+    if (!['texto_corto', 'texto_largo'].includes(q.tipo)) delete q.destacar_si_no_vacio_distinto_de;
+    if (q.destacar_si && !valoresDe(q).includes(q.destacar_si)) delete q.destacar_si;
+    if (q.condicion && (!q.condicion.pregunta || !q.condicion.valor)) delete q.condicion;
+    for (const k of ['min', 'max']) {
+      if (q[k] === '' || q[k] == null) { delete q[k]; continue; }
+      const n = Number(String(q[k]).replace(',', '.'));
+      if (!isFinite(n)) { setError('El mínimo y el máximo tienen que ser números.'); return; }
+      q[k] = n;
+    }
+    if (q.min != null && q.max != null && q.min > q.max) { setError('El mínimo no puede ser mayor que el máximo.'); return; }
+    if (!q.ayuda) delete q.ayuda;
+    guardar(q);
+  }
+
+  return (
+    <Modal titulo={inicial.texto ? 'Editar pregunta' : 'Nueva pregunta'} cerrar={cerrar}>
+      <label>Pregunta<textarea rows="2" autoFocus maxLength={300} value={p.texto || ''} onChange={e => set('texto', e.target.value)}
+        placeholder="¿Tomás alcohol? ¿Con qué frecuencia?" /></label>
+      <label>Ayuda (opcional, aparece en gris debajo)<input maxLength={300} value={p.ayuda || ''} onChange={e => set('ayuda', e.target.value)} /></label>
+      <div className="dos">
+        <label>Tipo de respuesta
+          <select value={p.tipo} onChange={e => setP(x => ({ ...x, tipo: e.target.value,
+            opciones: e.target.value === 'opcion_unica' && !(x.opciones || []).length ? ['', ''] : x.opciones }))}>
+            {TIPOS_PREG.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+          </select></label>
+        <label>Sección
+          <select value={p.seccion} onChange={e => set('seccion', e.target.value)}>
+            {secciones.map(s => <option key={s.key} value={s.key}>{s.titulo}</option>)}
+          </select></label>
+      </div>
+      {p.tipo === 'numero' && <>
+        <div className="dos">
+          <label>Unidad<input maxLength={12} value={p.unidad || ''} placeholder="kg, cm, años" onChange={e => set('unidad', e.target.value)} /></label>
+          <label>Decimales
+            <select value={p.decimales || 0} onChange={e => set('decimales', Number(e.target.value))}>
+              {[0, 1, 2, 3].map(n => <option key={n} value={n}>{n === 0 ? 'Sin decimales' : n}</option>)}
+            </select></label>
+        </div>
+        <div className="dos">
+          <label>Mínimo<input inputMode="decimal" value={p.min ?? ''} onChange={e => set('min', e.target.value)} /></label>
+          <label>Máximo<input inputMode="decimal" value={p.max ?? ''} onChange={e => set('max', e.target.value)} /></label>
+        </div>
+        <label>¿Carga el registro corporal?
+          <select value={p.vincula_registro || ''} onChange={e => set('vincula_registro', e.target.value || undefined)}>
+            <option value="">No</option><option value="peso">Sí, es el peso</option>
+            <option value="cintura">Sí, es la cintura</option><option value="cuello">Sí, es el cuello</option>
+          </select></label>
+      </>}
+      {p.tipo === 'opcion_unica' && <div style={{ marginBottom: 14 }}>
+        <span style={{ fontSize: 13, fontWeight: 600 }}>Opciones</span>
+        {ops.map((o, i) => (
+          <div className="opcion-fila" key={i} style={{ marginTop: 6 }}>
+            <input maxLength={150} value={o} onChange={e => { const n = [...ops]; n[i] = e.target.value; set('opciones', n); }} />
+            <button className="mini" aria-label="Quitar opción" onClick={() => set('opciones', ops.filter((_, j) => j !== i))}>✕</button>
+          </div>))}
+        <button className="agregar-nota" onClick={() => set('opciones', [...ops, ''])}>+ Agregar opción</button>
+      </div>}
+      <label className="check" style={{ marginBottom: 14 }}>
+        <input type="checkbox" checked={!!p.obligatoria} onChange={e => set('obligatoria', e.target.checked)} /> Obligatoria</label>
+      <label>Mostrar solo si...
+        <select value={p.condicion ? p.condicion.pregunta : ''} onChange={e => {
+          const q = preguntas.find(x => x.key === e.target.value);
+          set('condicion', q ? { pregunta: q.key, operador: 'igual', valor: valoresDe(q)[0] || '' } : undefined);
+        }}>
+          <option value="">Siempre</option>
+          {posibles.map(q => <option key={q.key} value={q.key}>{q.texto.slice(0, 70)}</option>)}
+        </select></label>
+      {p.condicion && ref && <div className="dos">
+        <label>La respuesta
+          <select value={p.condicion.operador} onChange={e => set('condicion', { ...p.condicion, operador: e.target.value })}>
+            <option value="igual">es igual a</option><option value="distinto">es distinta de</option>
+          </select></label>
+        <label>Valor
+          <select value={p.condicion.valor} onChange={e => set('condicion', { ...p.condicion, valor: e.target.value })}>
+            {valoresDe(ref).map(v => <option key={v} value={v}>{v}</option>)}
+          </select></label>
+      </div>}
+      {['si_no', 'opcion_unica'].includes(p.tipo) &&
+        <label>Destacármela si responde
+          <select value={p.destacar_si || ''} onChange={e => set('destacar_si', e.target.value || undefined)}>
+            <option value="">No destacar</option>
+            {valoresDe(p).map(v => <option key={v} value={v}>{v}</option>)}
+          </select></label>}
+      {['texto_corto', 'texto_largo'].includes(p.tipo) && <>
+        <label className="check" style={{ marginBottom: 8 }}>
+          <input type="checkbox" checked={p.destacar_si_no_vacio_distinto_de != null}
+            onChange={e => set('destacar_si_no_vacio_distinto_de', e.target.checked ? 'Ninguna' : undefined)} />
+          Destacármela si escribe algo</label>
+        {p.destacar_si_no_vacio_distinto_de != null &&
+          <label>…distinto de<input maxLength={60} value={p.destacar_si_no_vacio_distinto_de}
+            onChange={e => set('destacar_si_no_vacio_distinto_de', e.target.value)} /></label>}
+      </>}
+      {error && <p className="error-campo" style={{ marginBottom: 10 }}>{error}</p>}
+      <button className="btn" onClick={listo}>Guardar pregunta</button>
+      <button className="btn linea" style={{ marginTop: 10 }} onClick={cerrar}>Cancelar</button>
+    </Modal>);
+}
+
+function EditorCuestionario({ inicial, titulo, aviso, guardar, cerrar }) {
+  const [secciones, setSecciones] = useState(() => copiaProfunda(inicial.secciones));
+  const [preguntas, setPreguntas] = useState(() => copiaProfunda(inicial.preguntas));
+  const [form, setForm] = useState(null);          // { pregunta, nueva }
+  const [renombrar, setRenombrar] = useState(null);
+  const [cambios, setCambios] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const { avisar, confirmar } = usarAviso();
+  const cambiar = ps => { setPreguntas(ps); setCambios(true); };
+  const deSeccion = k => preguntas.filter(p => p.seccion === k);
+
+  function mover(p, dir) {
+    const lista = deSeccion(p.seccion), i = lista.indexOf(p), otra = lista[i + dir];
+    if (!otra) return;
+    const ps = [...preguntas], a = ps.indexOf(p), b = ps.indexOf(otra);
+    ps[a] = otra; ps[b] = p; cambiar(ps);
+  }
+  // Inserta al final de su sección (o reemplaza si ya estaba).
+  function ponerPregunta(q) {
+    let ps = preguntas.filter(x => x.key !== q.key);
+    const vieja = preguntas.find(x => x.key === q.key);
+    if (vieja && vieja.seccion === q.seccion) ps = preguntas.map(x => x.key === q.key ? q : x);
+    else {
+      const orden = secciones.map(s => s.key);
+      let pos = ps.length;
+      for (let i = ps.length - 1; i >= 0; i--) {
+        if (orden.indexOf(ps[i].seccion) <= orden.indexOf(q.seccion)) { pos = i + 1; break; }
+        pos = i;
+      }
+      ps.splice(pos, 0, q);
+    }
+    cambiar(ps); setForm(null);
+  }
+  function duplicar(p) {
+    const q = { ...copiaProfunda(p), key: claveNueva('p'), texto: p.texto + ' (copia)' };
+    delete q.vincula_registro;
+    const ps = [...preguntas]; ps.splice(ps.indexOf(p) + 1, 0, q); cambiar(ps);
+  }
+  async function quitar(p) {
+    const dependen = preguntas.filter(x => x.condicion && x.condicion.pregunta === p.key);
+    if (!await confirmar('¿Quitamos esta pregunta?', '"' + p.texto.slice(0, 80) + '". Si ya la respondió, la respuesta queda en el historial.' +
+      (dependen.length ? ' Las que dependían de ella se van a mostrar siempre.' : ''), 'Sí, quitar')) return;
+    cambiar(preguntas.filter(x => x !== p).map(x => x.condicion && x.condicion.pregunta === p.key ? { ...x, condicion: undefined } : x));
+  }
+  function moverSeccion(s, dir) {
+    const i = secciones.indexOf(s), j = i + dir;
+    if (j < 0 || j >= secciones.length) return;
+    const ss = [...secciones]; ss[i] = secciones[j]; ss[j] = s; setSecciones(ss); setCambios(true);
+    // Las preguntas siguen el orden de las secciones.
+    const orden = ss.map(x => x.key);
+    setPreguntas(ps => [...ps].sort((a, b) => orden.indexOf(a.seccion) - orden.indexOf(b.seccion)));
+  }
+  async function salir() {
+    if (cambios && !await confirmar('¿Salimos sin guardar?', 'Los cambios que hiciste se pierden.', 'Sí, salir')) return;
+    cerrar();
+  }
+  async function guardarTodo() {
+    setGuardando(true);
+    try { await guardar({ secciones, preguntas }); }
+    catch (e) { avisar(e.message, 'mal'); }
+    finally { setGuardando(false); }
+  }
+
+  return (<div>
+    <button className="volver" onClick={salir}>← Volver sin guardar</button>
+    <h2>{titulo}</h2>
+    {aviso && <div className="indicacion" style={{ marginTop: 12 }}><p>{aviso}</p></div>}
+    {secciones.map((s, si) => (
+      <div className="card" key={s.key}>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <h3>{si + 1} · {s.titulo} <span className="chico" style={{ fontWeight: 500 }}>{cuantos(deSeccion(s.key).length, 'pregunta', 'preguntas')}</span></h3>
+          <div className="acciones">
+            <button className="mini" aria-label="Subir sección" disabled={si === 0} onClick={() => moverSeccion(s, -1)}>↑</button>
+            <button className="mini" aria-label="Bajar sección" disabled={si === secciones.length - 1} onClick={() => moverSeccion(s, 1)}>↓</button>
+            <button className="mini" aria-label="Cambiar el nombre de la sección" onClick={() => setRenombrar({ key: s.key, titulo: s.titulo })}>✎</button>
+            {!deSeccion(s.key).length && secciones.length > 1 &&
+              <button className="mini" aria-label="Quitar sección" onClick={() => { setSecciones(secciones.filter(x => x !== s)); setCambios(true); }}>✕</button>}
+          </div>
+        </div>
+        {deSeccion(s.key).map((p, i, lista) => (
+          <div className="preg-fila" key={p.key}>
+            <div className="que">
+              <b>{p.texto}</b>
+              <div className="etiquetas">
+                <span>{nombreTipo(p.tipo)}</span>
+                {p.obligatoria && <span>Obligatoria</span>}
+                {p.condicion && <span>Si "{p.condicion.operador === 'distinto' ? 'no es ' : ''}{p.condicion.valor}"</span>}
+                {p.vincula_registro && <span>Registro: {p.vincula_registro}</span>}
+                {(p.destacar_si || p.destacar_si_no_vacio_distinto_de != null) && <span>Destacada</span>}
+              </div>
+            </div>
+            <div className="botones">
+              <button className="mini" aria-label="Subir" disabled={i === 0} onClick={() => mover(p, -1)}>↑</button>
+              <button className="mini" aria-label="Bajar" disabled={i === lista.length - 1} onClick={() => mover(p, 1)}>↓</button>
+              <button className="mini" aria-label="Editar" onClick={() => setForm({ pregunta: p })}>✎</button>
+              <button className="mini" aria-label="Duplicar" title="Duplicar" onClick={() => duplicar(p)}>⧉</button>
+              <button className="mini" aria-label="Quitar" onClick={() => quitar(p)}>✕</button>
+            </div>
+          </div>))}
+        <button className="agregar-nota" onClick={() => setForm({ nueva: true, pregunta: { key: claveNueva('p'), seccion: s.key, texto: '',
+          tipo: 'texto_corto', obligatoria: true } })}>+ Agregar pregunta en esta sección</button>
+      </div>))}
+    <button className="btn linea chico" style={{ marginBottom: 16 }} onClick={() => {
+      if (secciones.length >= 12) { avisar('Hasta 12 secciones', 'mal'); return; }
+      const s = { key: claveNueva('s'), titulo: 'Nueva sección' };
+      setSecciones([...secciones, s]); setCambios(true); setRenombrar({ key: s.key, titulo: '' });
+    }}>+ Agregar sección</button>
+    <button className="btn" onClick={guardarTodo} disabled={guardando}>{guardando ? 'Guardando...' : 'Guardar cambios'}</button>
+
+    {form && <FormPregunta inicial={form.pregunta} preguntas={preguntas} secciones={secciones}
+      guardar={ponerPregunta} cerrar={() => setForm(null)} />}
+    {renombrar &&
+      <Modal titulo="Nombre de la sección" cerrar={() => setRenombrar(null)}>
+        <label>Título<input autoFocus maxLength={80} value={renombrar.titulo} onChange={e => setRenombrar({ ...renombrar, titulo: e.target.value })} /></label>
+        <button className="btn" disabled={!renombrar.titulo.trim()} onClick={() => {
+          setSecciones(secciones.map(s => s.key === renombrar.key ? { ...s, titulo: renombrar.titulo.trim() } : s));
+          setCambios(true); setRenombrar(null);
+        }}>Listo</button>
+      </Modal>}
+  </div>);
+}
+
+/* ---------- configuración: cuestionario base y guía general ---------- */
+function Configuracion({ perfil }) {
+  const [base, setBase] = useState(null);
+  const [guia, setGuia] = useState(null);
+  const [editar, setEditar] = useState(false);
+  const { avisar, confirmar } = usarAviso();
+  const cargar = useCallback(async () => {
+    try { setBase(await api('/cuestionario-base')); setGuia(await api('/documentos/guia')); }
+    catch (e) { avisar(e.message, 'mal'); }
+  }, [avisar]);
+  useEffect(() => { cargar(); }, [cargar]);
+  if (!base || !guia) return <p className="suave">Cargando...</p>;
+
+  if (editar) return <EditorCuestionario inicial={base} titulo="Cuestionario base"
+    aviso="Es tu cuestionario modelo: se copia a cada alumno nuevo. Cambiarlo no modifica los cuestionarios que ya mandaste."
+    guardar={async c => { setBase(await api('/cuestionario-base', { method: 'PUT', body: c })); setEditar(false); avisar('Plantilla base guardada'); }}
+    cerrar={() => setEditar(false)} />;
+
+  async function aplicar() {
+    if (!await confirmar('¿Aplicamos la plantilla a los que no empezaron?', 'Los alumnos que todavía no abrieron su cuestionario pasan a tener esta versión.', 'Sí, aplicar', { suave: true })) return;
+    try { const r = await api('/cuestionario-base/aplicar', { method: 'POST' });
+      avisar(r.alumnos ? 'Listo: ' + cuantos(r.alumnos, 'alumno actualizado', 'alumnos actualizados') : 'No había alumnos sin empezar'); }
+    catch (e) { avisar(e.message, 'mal'); }
+  }
+  async function restaurar() {
+    if (!await confirmar('¿Volvemos al cuestionario precargado?', 'Tu plantilla base vuelve a las 27 preguntas originales. Los cuestionarios que ya mandaste no cambian.', 'Sí, volver')) return;
+    try { setBase(await api('/cuestionario-base', { method: 'DELETE' })); avisar('Plantilla base restaurada'); }
+    catch (e) { avisar(e.message, 'mal'); }
+  }
+
+  return (<div>
+    <h2 style={{ marginBottom: 14 }}>Configuración</h2>
+    <div className="card">
+      <h3>Cuestionario base</h3>
+      <p className="suave" style={{ marginTop: 4 }}>{cuantos(base.preguntas.length, 'pregunta', 'preguntas')} en {cuantos(base.secciones.length, 'sección', 'secciones')}.
+        {base.actualizado ? ' Lo editaste el ' + fmt(base.actualizado.slice(0, 10)) + '.' : ' Es el precargado de SmartTrainner.'}</p>
+      <p className="chico" style={{ marginTop: 6 }}>A cada alumno nuevo le llega una copia, como obligatorio. Desde su ficha podés editar
+        su copia sin tocar esta.</p>
+      <div className="acciones" style={{ marginTop: 12 }}>
+        <button className="btn chico" onClick={() => setEditar(true)}>Editar preguntas</button>
+        <button className="btn linea chico" onClick={aplicar}>Aplicar a alumnos que todavía no empezaron</button>
+        {base.actualizado && <button className="btn linea chico" onClick={restaurar}>Volver al precargado</button>}
+      </div>
+    </div>
+    <div className="card">
+      <h3>Guía "Cómo empezar"</h3>
+      <p className="suave" style={{ marginTop: 4 }}>Un PDF con qué peso usar y cómo funciona el entrenamiento. La ven todos tus alumnos
+        en su propia pestaña, salvo los que tengan una guía específica (se carga en su ficha).</p>
+      {guia.vigente
+        ? <TarjetaDoc doc={guia.vigente} ruta="/documentos/guia" recargar={cargar} historial={guia.historial} conNota={false}
+            borrarTexto="¿Eliminamos la guía general?"
+            vistoTexto={guia.vigente.vistas ? '✓ La abrieron ' + cuantos(guia.vigente.vistas, 'alumno', 'alumnos') : 'Todavía no la abrió nadie'} />
+        : <ZonaSubir ruta="/documentos/guia" alSubir={cargar} />}
+    </div>
+  </div>);
+}
+
+// Mandar el cuestionario a varios alumnos que todavía no lo tienen.
+function EnviarCuestionarioVarios({ clientes, cerrar, alTerminar }) {
+  const sin = clientes.filter(c => (c.cuestionario || {}).estado === 'no_enviado');
+  const [elegidos, setElegidos] = useState(() => new Set(sin.map(c => c.id)));
+  const [obligatorio, setObligatorio] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const { avisar } = usarAviso();
+  async function enviar() {
+    setEnviando(true);
+    try {
+      const r = await api('/cuestionarios/enviar', { method: 'POST', body: { ids: [...elegidos], obligatorio } });
+      avisar('Cuestionario enviado a ' + cuantos(r.enviados, 'alumno', 'alumnos')); alTerminar(); cerrar();
+    } catch (e) { avisar(e.message, 'mal'); } finally { setEnviando(false); }
+  }
+  return (
+    <Modal titulo="Enviar cuestionario" sub="A los alumnos que todavía no lo tienen." cerrar={cerrar}>
+      {!sin.length ? <p className="suave">Todos tus alumnos ya tienen el cuestionario.</p> : <>
+        <div className="lista" style={{ marginTop: 0, marginBottom: 14, maxHeight: 280, overflow: 'auto' }}>
+          {sin.map(c => (
+            <label className="sel-alumno" key={c.id}>
+              <input type="checkbox" checked={elegidos.has(c.id)} onChange={e => {
+                const n = new Set(elegidos); if (e.target.checked) n.add(c.id); else n.delete(c.id); setElegidos(n); }} />
+              {c.nombre}</label>))}
+        </div>
+        <label>¿Cómo se lo mandamos?
+          <select value={obligatorio ? 'si' : 'no'} onChange={e => setObligatorio(e.target.value === 'si')}>
+            <option value="no">Opcional: le aparece un aviso en su inicio</option>
+            <option value="si">Obligatorio: no puede usar la app hasta completarlo</option>
+          </select></label>
+        <button className="btn" disabled={!elegidos.size || enviando} onClick={enviar}>
+          {enviando ? 'Enviando...' : 'Enviar a ' + cuantos(elegidos.size, 'alumno', 'alumnos')}</button>
+      </>}
+    </Modal>);
+}
+
 /* ---------- ficha del alumno ---------- */
 function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, recargarPlantillas,
                  recargarTurnos, irAAyuda, perfil }) {
@@ -1989,6 +3403,7 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
   const [historial, setHistorial] = useState(null);
   const [pagos, setPagos] = useState([]);
   const [pagar, setPagar] = useState(false);
+  const [pestana, setPestana] = useState('ficha');
   const { avisar, confirmar } = usarAviso();
 
   useEffect(() => { if (verIndic) verAnteriores(); }, [verIndic]);
@@ -2144,6 +3559,23 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
         peso_inicial: c.peso_inicial || '', altura: c.altura || '', notas: c.notas || '',
         precio: c.precio == null ? '' : c.precio, nacimiento: c.nacimiento || '', id: c.id })}>Editar</button>
     </div>
+
+    <div className="pestanas" role="tablist">
+      {[['ficha', 'Ficha'], ['semanas', 'Semana por semana'], ['cuestionario', 'Cuestionario'],
+        ['documentos', 'Documentos'], ['registro', 'Registro corporal']].map(([k, t]) => (
+        <button key={k} role="tab" aria-selected={pestana === k} className={'chip' + (pestana === k ? ' on' : '')}
+          onClick={() => setPestana(k)}>
+          {t}{k === 'cuestionario' && c.cuestionario && c.cuestionario.nuevo && <span className="punto" aria-label="respuestas nuevas" />}
+        </button>))}
+    </div>
+
+    {pestana === 'semanas' && <SemanaPorSemana cliente={c} />}
+    {pestana === 'cuestionario' && <CuestionarioPT cliente={c} perfil={perfil}
+      alVer={() => setC(x => x && x.cuestionario ? { ...x, cuestionario: { ...x.cuestionario, nuevo: false } } : x)} />}
+    {pestana === 'documentos' && <DocumentosPT cliente={c} />}
+    {pestana === 'registro' && <RegistroPT cliente={c} />}
+
+    {pestana === 'ficha' && <>
     <p className="suave">{c.contacto || 'Sin contacto cargado'}</p>
     {c.notas && <p className="suave" style={{ marginTop: 6, fontStyle: 'italic' }}>{c.notas}</p>}
     <div style={{ marginTop: 12 }}><Progreso cliente={c} /></div>
@@ -2278,6 +3710,7 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
       <h3>Lo que carga tu alumno</h3>
       <div className="acciones">
         <button className="btn linea chico" onClick={() => setResumen(true)}>Resumen del mes</button>
+        <button className="btn linea chico" onClick={() => { setPestana('semanas'); window.scrollTo(0, 0); }}>Semana por semana</button>
         <button className="btn chico" onClick={() => abrirProgreso(id)}>Ver detalle</button>
       </div>
     </div>
@@ -2312,14 +3745,15 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
               <p className="suave" key={j} style={{ marginTop: 6 }}>
                 <b style={{ color: 'var(--tinta)' }}>{e.nombre}</b>{': '}
                 <span style={{ fontFamily: "'Archivo',sans-serif", fontVariantNumeric: 'tabular-nums' }}>
-                  {e.series.map(x => `${x.kg}×${x.reps}`).join('   ')}</span>
+                  {e.series.map(x => `${num(x.kg, 2)}×${x.reps}`).join('   ')}</span>
               </p>))}
           </div>))}
       </div>))}
 
     {!!c.seguimiento.length &&
       <div className="card">
-        <h3>Peso corporal</h3>
+        <div className="row"><h3>Peso corporal</h3>
+          <button className="agregar-nota" onClick={() => { setPestana('registro'); window.scrollTo(0, 0); }}>Ver registro completo</button></div>
         <LineaPeso puntos={c.seguimiento} />
         {c.seguimiento.map(x =>
           <p className="suave" key={x.id} style={{ marginTop: 6 }}>
@@ -2328,6 +3762,7 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
       </div>}
 
     <button className="btn riesgo chico" onClick={borrarAlumno}>Eliminar alumno</button>
+    </>}
 
     {editar && <FormAlumno inicial={editar} onGuardar={guardarDatos} cerrar={() => setEditar(null)} />}
 
@@ -2530,7 +3965,8 @@ function Progresograma({ clienteId, nombre, volver, ejercicios }) {
   </div>);
   if (!datos) return <p className="suave">Cargando...</p>;
 
-  const semanas = datos.map(s => s.semana);
+  // Las semanas en orden (1, 2, 3...); abre en la más nueva.
+  const semanas = datos.map(s => s.semana).sort((a, b) => a - b);
   const actual = semana != null ? datos.find(s => s.semana === semana) : datos[0];
 
   return (<div>
@@ -2571,7 +4007,7 @@ function Progresograma({ clienteId, nombre, volver, ejercicios }) {
                 {e.series.map(s => (
                   <tr key={s.id}>
                     <td>{s.numero || '—'}</td>
-                    <td><b>{s.kg} kg</b></td>
+                    <td><b>{num(s.kg, 2)} kg</b></td>
                     <td><b>{s.reps}</b></td>
                     <td className="chico">{hora(s.hora)}</td>
                   </tr>))}
@@ -3953,7 +5389,7 @@ function cuantasSeries(series) {
   return Math.min(12, Math.max(1, Math.max(...nums.map(Number))));
 }
 
-function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar }) {
+function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar, antes }) {
   const [kg, setKg] = useState(guardada ? String(guardada.kg) : '');
   const [reps, setReps] = useState(guardada ? String(guardada.reps) : '');
   const [editando, setEditando] = useState(false);
@@ -3984,8 +5420,10 @@ function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar }) {
   return (
     <div className="serie">
       <span className="n">{n}</span>
-      <input {...PROPS_KILOS} placeholder="kg" value={kg}
-        onChange={e => setKg(enKilos(e.target.value))} aria-label={'Peso de la serie ' + n} />
+      {/* La semana pasada como guía: el peso que usó aparece de fondo en el campo. */}
+      <input {...PROPS_KILOS} placeholder={antes ? num(antes.kg, 2) : 'kg'} value={kg}
+        onChange={e => setKg(enKilos(e.target.value))}
+        aria-label={'Peso de la serie ' + n + (antes ? '. La última vez: ' + antes.kg + ' kg' : '')} />
       <input type="number" inputMode="numeric" placeholder={objetivo || 'reps'} value={reps}
         onChange={e => setReps(e.target.value)} aria-label={'Repeticiones de la serie ' + n} />
       <button className="btn chico" disabled={!kg || !reps || guardando} onClick={guardar}>
@@ -3995,7 +5433,7 @@ function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar }) {
     </div>);
 }
 
-function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, onBorrar, onObservar, etiqueta }) {
+function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, onBorrar, onObservar, etiqueta, ultima, notaProfe }) {
   const [abierta, setAbierta] = useState(!!observacion);
   const [nota, setNota] = useState(observacion || '');
   const [guardandoNota, setGuardandoNota] = useState(false);
@@ -4030,8 +5468,12 @@ function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, on
         <div className="series">{item.series}×{item.reps}</div>
       </div>
 
-      {item.peso_sugerido &&
-        <p className="referencia">Arrancá con <b>{item.peso_sugerido} kg</b>, que es lo que venías levantando.</p>}
+      {notaProfe && <div className="nota-profe"><b>Nota de tu profe para esta semana</b>{notaProfe}</div>}
+
+      {ultima && !soloLectura
+        ? <UltimaVez ultima={ultima} />
+        : item.peso_sugerido &&
+          <p className="referencia">Arrancá con <b>{item.peso_sugerido} kg</b>, que es lo que venías levantando.</p>}
 
       <div className="planilla">
         {soloLectura
@@ -4045,6 +5487,7 @@ function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, on
               : <p className="chico">Sin registros de esta semana.</p>)
           : filas.map(n => (
               <FilaSerie key={n} n={n} objetivo={item.reps} guardada={porNumero[n]}
+                antes={ultima ? ultima.series.find(s => s.numero === n) || null : null}
                 onGuardar={onGuardar.bind(null, item)} onBorrar={onBorrar} />))}
       </div>
 
@@ -4145,7 +5588,7 @@ function Descanso({ descanso, siguiente, sumar, saltar, terminar }) {
 const pedidasDe = it => cuantasSeries(it.series);
 const hechasDe = (series, it) => series.filter(s => s.item_id === it.id).length;
 
-function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, terminar, salir, inicial }) {
+function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, terminar, salir, inicial, ultimaDe, notaDe }) {
   const items = dia.items;
   const [idx, setIdx] = useState(Math.min(inicial.idx || 0, Math.max(0, items.length - 1)));
   const [descanso, setDescanso] = useState(null);
@@ -4221,6 +5664,7 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
 
       <div className="dia">
         <EjercicioAlumno key={it.id} item={it} series={series} observacion={obsDe(it)} etiqueta={etiquetas[it.id]}
+          ultima={ultimaDe(it)} notaProfe={notaDe(it)}
           onGuardar={anotar} onBorrar={borrarSerie} onObservar={observar} />
       </div>
 
@@ -4265,12 +5709,343 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
     </div>);
 }
 
+/* ---------- cuestionario del alumno ----------
+   Una sección por pantalla. Se guarda solo (al salir de cada campo y a los
+   pocos segundos de escribir): si cierra la app, al volver sigue donde dejó. */
+function CampoPregunta({ p, valor, error, cambiar, salir }) {
+  const id = 'preg-' + p.key;
+  const comun = { id, value: valor == null ? '' : valor, onBlur: salir, 'aria-invalid': !!error,
+                  'aria-describedby': error ? id + '-error' : undefined };
+  let control;
+  if (p.tipo === 'numero')
+    control = <div className="con-unidad">
+      <input {...comun} type="text" inputMode={p.decimales ? 'decimal' : 'numeric'} autoComplete="off" maxLength={10}
+        onChange={e => cambiar(e.target.value.replace(/[^\d.,]/g, ''))} />
+      {p.unidad && <span>{p.unidad}</span>}</div>;
+  else if (p.tipo === 'si_no' || p.tipo === 'opcion_unica')
+    control = <select {...comun} onChange={e => cambiar(e.target.value, true)}>
+      <option value="">Seleccioná...</option>
+      {(p.tipo === 'si_no' ? ['Sí', 'No'] : p.opciones || []).map(o => <option key={o} value={o}>{o}</option>)}
+    </select>;
+  else if (p.tipo === 'hora')
+    control = <input {...comun} type="time" onChange={e => cambiar(e.target.value, true)} />;
+  else if (p.tipo === 'texto_largo')
+    control = <textarea {...comun} className="crece" maxLength={2000}
+      rows={Math.min(10, Math.max(3, Math.ceil(String(valor || '').length / 42) + 1))} onChange={e => cambiar(e.target.value)} />;
+  else control = <input {...comun} maxLength={200} onChange={e => cambiar(e.target.value)} />;
+  return (
+    <div className={'campo' + (error ? ' con-error' : '')}>
+      <label htmlFor={id}>{p.texto}{!p.obligatoria && <span className="chico" style={{ fontWeight: 400 }}> (opcional)</span>}</label>
+      {control}
+      {p.ayuda && <span className="ayuda-campo">{p.ayuda}</span>}
+      {error && <p className="error-campo" id={id + '-error'}>{error}</p>}
+    </div>);
+}
+
+function CuestionarioAlumno({ token, obligatorio, alTerminar, salir, irAGuia }) {
+  const [q, setQ] = useState(null);
+  const [resp, setResp] = useState({});
+  const [paso, setPaso] = useState(0);          // 0 bienvenida · 1..n secciones · n+1 revisión
+  const [listo, setListo] = useState(false);
+  const [errores, setErrores] = useState({});
+  const [extra, setExtra] = useState([]);       // preguntas que el servidor marcó y no estaban en la lista
+  const [guardado, setGuardado] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState('');
+  const respRef = useRef({}), pasoRef = useRef(0), sucio = useRef(false), reloj = useRef(null);
+  const { avisar } = usarAviso();
+  const base = '/api/alumno/' + token + '/cuestionario';
+
+  useEffect(() => {
+    fetch(base).then(r => r.json()).then(x => {
+      if (x.error || !x.preguntas) { setError(x.error || 'No encontramos tu cuestionario.'); return; }
+      setQ(x); respRef.current = x.borrador || {}; setResp(respRef.current);
+      if (x.paso > 0) { pasoRef.current = x.paso; setPaso(x.paso); }
+    }).catch(() => setError('No pudimos cargar el cuestionario. Revisá tu conexión.'));
+  }, [base]);
+
+  const guardar = useCallback(async (alSalir) => {
+    clearTimeout(reloj.current);
+    if (!sucio.current) return;
+    sucio.current = false; setGuardado('guardando');
+    try {
+      const r = await fetch(base + '/borrador', { method: 'PUT', keepalive: !!alSalir,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ respuestas: respRef.current, paso: pasoRef.current }) });
+      if (!r.ok) throw new Error();
+      setGuardado('guardado');
+    } catch { sucio.current = true; setGuardado('error'); }
+  }, [base]);
+
+  // Si cierra la app o cambia de pestaña, se guarda lo último.
+  useEffect(() => {
+    const f = () => { if (document.visibilityState === 'hidden') guardar(true); };
+    document.addEventListener('visibilitychange', f);
+    return () => { document.removeEventListener('visibilitychange', f); guardar(true); };
+  }, [guardar]);
+
+  if (error) return <div className="vacio"><p>{error}</p></div>;
+  if (!q) return <p className="suave">Cargando tu cuestionario...</p>;
+
+  const soloNuevas = q.estado === 'actualizacion' && q.alcance === 'nuevas';
+  const lista = soloNuevas ? new Set([...(q.pendientes || []), ...extra]) : null;
+  const ver = visiblesCuest(q.preguntas, resp);
+  const entra = p => !lista || lista.has(p.key);
+  const pasos = q.secciones.filter(s => q.preguntas.some(p => p.seccion === s.key && entra(p)));
+  const deSec = s => q.preguntas.filter(p => p.seccion === s.key && ver.has(p.key) && entra(p));
+  const total = pasos.length;
+
+  function cambiar(key, v, ya) {
+    respRef.current = { ...respRef.current, [key]: v };
+    setResp(respRef.current); sucio.current = true;
+    if (errores[key]) setErrores(e => { const n = { ...e }; delete n[key]; return n; });
+    clearTimeout(reloj.current);
+    reloj.current = setTimeout(() => guardar(), ya ? 400 : 2500);
+  }
+  function irA(n) { pasoRef.current = n; setPaso(n); sucio.current = true; guardar(); window.scrollTo(0, 0); }
+  function marcarErrores(errs) {
+    setErrores(errs);
+    const primera = q.preguntas.find(p => errs[p.key]);
+    if (primera) setTimeout(() => {
+      const el = document.getElementById('preg-' + primera.key);
+      if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.focus({ preventScroll: true }); }
+    }, 60);
+  }
+  function siguiente() {
+    const errs = {};
+    for (const p of deSec(pasos[paso - 1])) { const e = errorDeRespuesta(p, resp[p.key]); if (e) errs[p.key] = e; }
+    if (Object.keys(errs).length) { marcarErrores(errs); return; }
+    irA(paso + 1);
+  }
+  async function enviar() {
+    setEnviando(true);
+    const respuestas = {};
+    for (const k of Object.keys(resp)) if (ver.has(k)) respuestas[k] = resp[k];
+    try {
+      const r = await fetch(base + '/enviar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ respuestas }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        avisar(d.error || 'No pudimos enviarlo. Probá de nuevo.', 'mal');
+        if (d.errores) {
+          const keys = Object.keys(d.errores);
+          if (lista) setExtra(x => [...x, ...keys]);
+          const p = q.preguntas.find(x => d.errores[x.key]);
+          const i = p ? q.secciones.filter(s => q.preguntas.some(x => x.seccion === s.key && (!lista || lista.has(x.key) || keys.includes(x.key))))
+            .findIndex(s => s.key === p.seccion) : -1;
+          if (i >= 0) irA(i + 1);
+          marcarErrores(d.errores);
+        }
+        return;
+      }
+      clearTimeout(reloj.current); sucio.current = false; setListo(true); window.scrollTo(0, 0);
+    } catch { avisar('Sin conexión: no se envió. Tus respuestas quedan guardadas.', 'mal'); }
+    finally { setEnviando(false); }
+  }
+
+  if (listo) return (
+    <div className="vacio" style={{ marginTop: 10 }}>
+      <h2 style={{ marginBottom: 8 }}>¡Listo!</h2>
+      <p>Ya tengo tus datos para armar tu plan.{irAGuia ? ' Mientras tanto, leé "Cómo empezar".' : ''}</p>
+      {irAGuia && <button className="btn" style={{ marginBottom: 10 }} onClick={irAGuia}>Leer "Cómo empezar"</button>}
+      <button className={'btn' + (irAGuia ? ' linea' : '')} onClick={alTerminar}>Ir al inicio</button>
+    </div>);
+
+  const marcaGuardado = <span className="guardado">{guardado === 'guardando' ? 'Guardando...' : guardado === 'guardado' ? '✓ Guardado'
+    : guardado === 'error' ? <span style={{ color: 'var(--carmin)' }}>Sin conexión: se guarda al volver la señal</span> : ''}</span>;
+
+  // Bienvenida.
+  if (paso === 0 || paso > total + 1) return (<div>
+    <p className="chico" style={{ fontWeight: 700, letterSpacing: '.06em', color: 'var(--acento-texto)' }}>
+      {q.estado === 'actualizacion' ? 'TU CUESTIONARIO' : 'ANTES DE EMPEZAR'}</p>
+    <h2 style={{ marginTop: 4 }}>{q.estado === 'actualizacion'
+      ? (soloNuevas ? 'Tu entrenador sumó preguntas a tu cuestionario' : 'Tu entrenador te pidió que revises tu cuestionario')
+      : 'Contame sobre vos para armar tu plan'}</h2>
+    <p className="suave" style={{ marginTop: 8 }}>{q.estado === 'actualizacion'
+      ? (soloNuevas ? 'Respondé solo lo nuevo: lo demás ya está cargado.' : 'Ya están tus respuestas anteriores: corregí lo que haya cambiado.')
+      : 'Con tus respuestas diseño tu entrenamiento y tu nutrición a tu medida. Te lleva unos 10 minutos y se guarda solo, así que podés seguir después.'}</p>
+    <div className="card lista-secciones">
+      {pasos.map((s, i) => {
+        const todas = q.preguntas.filter(p => p.seccion === s.key && entra(p));
+        const fijas = todas.filter(p => !p.condicion).length;
+        const opcional = todas.every(p => !p.obligatoria);
+        return (<div className="fila" key={s.key}>
+          <span className="num">{i + 1}</span>
+          <div><b>{s.titulo.replace(/\s*\(opcional\)$/i, '')}</b>
+            <span className="chico">{opcional ? 'Opcional · ' : ''}{fijas === todas.length ? cuantos(todas.length, 'pregunta', 'preguntas')
+              : 'Hasta ' + todas.length + ' preguntas'}</span></div>
+        </div>); })}
+    </div>
+    <button className="btn" onClick={() => irA(1)}>{Object.keys(resp).length && q.estado !== 'actualizacion' ? 'Seguir donde dejé' : 'Empezar'}</button>
+    {obligatorio
+      ? <p className="chico" style={{ marginTop: 10, textAlign: 'center' }}>Cuando lo envíes, se habilita el resto de la app.</p>
+      : salir && <button className="btn linea" style={{ marginTop: 10 }} onClick={salir}>Seguir después</button>}
+  </div>);
+
+  // Revisión final.
+  if (paso === total + 1) {
+    const foto = q.preguntas.filter(p => ver.has(p.key) && entra(p)).map(p => ({
+      key: p.key, seccion: p.seccion, texto: p.texto, tipo: p.tipo, unidad: p.unidad,
+      valor: resp[p.key] == null || resp[p.key] === '' ? null : resp[p.key] }));
+    return (<div>
+      <div className="pasos-cuest"><span className="chico"><b>Revisá tus respuestas</b></span>{marcaGuardado}</div>
+      <h2 style={{ marginBottom: 12 }}>¿Está todo bien?</h2>
+      {pasos.map((s, i) => (
+        <div className="card" key={s.key}>
+          <div className="row"><h3>{s.titulo}</h3><button className="btn linea chico" onClick={() => irA(i + 1)}>Editar</button></div>
+          {foto.filter(x => x.seccion === s.key).map(x => (
+            <div className={'resp' + (x.valor == null ? ' sin' : '')} key={x.key}>
+              <div className="preg">{x.texto}</div><div className="val">{textoRespuesta(x)}</div></div>))}
+        </div>))}
+      <div className="nav-cuest">
+        <button className="btn linea" onClick={() => irA(total)}>Atrás</button>
+        <button className="btn" onClick={enviar} disabled={enviando}>{enviando ? 'Enviando...' : 'Enviar'}</button>
+      </div>
+    </div>);
+  }
+
+  const s = pasos[paso - 1];
+  const preguntasPaso = deSec(s);
+  return (<div>
+    <div className="pasos-cuest"><span className="chico">Paso <b>{paso}</b> de {total}</span>{marcaGuardado}</div>
+    <div className="pasos" aria-hidden="true">{pasos.map((x, i) => <i key={x.key} className={i + 1 < paso ? 'hecho' : i + 1 === paso ? 'ahora' : ''} />)}</div>
+    <h2 style={{ marginBottom: 14 }}>{s.titulo}</h2>
+    <div className="card">
+      {!preguntasPaso.length && <p className="suave">Nada para responder acá: seguí con el siguiente paso.</p>}
+      {preguntasPaso.map(p => <CampoPregunta key={p.key} p={p} valor={resp[p.key]} error={errores[p.key]}
+        cambiar={(v, ya) => cambiar(p.key, v, ya)} salir={() => guardar()} />)}
+    </div>
+    <div className="nav-cuest">
+      <button className="btn linea" onClick={() => irA(paso - 1)}>Atrás</button>
+      <button className="btn" onClick={siguiente}>{paso === total ? 'Revisar' : 'Siguiente'}</button>
+    </div>
+  </div>);
+}
+
+// Perfil → Mi cuestionario: lo que respondió, sin poder editarlo.
+function MiCuestionario({ token }) {
+  const [d, setD] = useState(null);
+  useEffect(() => {
+    fetch('/api/alumno/' + token + '/cuestionario').then(r => r.json()).then(setD).catch(() => setD({ error: true }));
+  }, [token]);
+  if (!d) return <p className="suave">Cargando...</p>;
+  if (!d.ultimo) return <p className="suave">Todavía no enviaste tu cuestionario.</p>;
+  return (<div>
+    <p className="chico" style={{ marginBottom: 6 }}>Enviado el {fechaCompleta(d.ultimo.enviado)}. Si querés cambiar algo, hablalo con tu entrenador.</p>
+    <RespuestasCuestionario foto={d.ultimo.respuestas} />
+  </div>);
+}
+
+/* ---------- registro corporal del alumno ---------- */
+const diaLargo = f => DIAS[new Date(aUTC(f)).getUTCDay()].toLowerCase() + ' ' + fmt(f);
+const enMedida = v => { const t = String(v).replace(/,/g, '.').replace(/[^\d.]/g, ''); const [a, ...b] = t.split('.');
+  return b.length ? a + '.' + b.join('').slice(0, 1) : a; };
+
+function RegistroAlumno({ token, hoy, alGuardar }) {
+  const [regs, setRegs] = useState(null);
+  const [fecha, setFecha] = useState(hoy);
+  const [f, setF] = useState({ peso: '', cintura: '', cuello: '', nota: '' });
+  const [otroDia, setOtroDia] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  const { avisar, confirmar } = usarAviso();
+  const base = '/api/alumno/' + token + '/registro';
+
+  useEffect(() => {
+    fetch(base).then(r => r.json()).then(x => setRegs(x.registros || [])).catch(() => setRegs([]));
+  }, [base]);
+  const delDia = (regs || []).find(r => r.fecha === fecha) || null;
+  useEffect(() => {
+    const r = delDia;
+    setF({ peso: r && r.peso != null ? String(r.peso) : '', cintura: r && r.cintura != null ? String(r.cintura) : '',
+           cuello: r && r.cuello != null ? String(r.cuello) : '', nota: (r && r.nota) || '' });
+  }, [fecha, regs && regs.length, delDia && delDia.peso, delDia && delDia.cintura, delDia && delDia.cuello]);
+
+  async function mandar(metodo, cuerpo) {
+    const r = await fetch(base + '/' + fecha, { method: metodo, headers: { 'Content-Type': 'application/json' },
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'No se guardó. Probá de nuevo.');
+    setRegs(d.registros); if (alGuardar) alGuardar(d.registros);
+  }
+  async function guardar() {
+    if (!f.peso && !f.cintura && !f.cuello) { avisar('Cargá al menos el peso, la cintura o el cuello.', 'mal'); return; }
+    const p = Number(f.peso);
+    if (f.peso && (!(p >= 30) || p > 300)) { avisar('El peso tiene que estar entre 30 y 300 kg.', 'mal'); return; }
+    // Si salta más de 2 kg contra el registro anterior, se pregunta (casi siempre es un error de tipeo).
+    const previo = (regs || []).filter(r => r.peso != null && r.fecha < fecha).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+    if (f.peso && previo && Math.abs(p - previo.peso) > 2 &&
+        !await confirmar('¿Seguro que es ' + num(p) + ' kg?', 'Tu último registro fue ' + num(previo.peso) + ' kg.', 'Sí, guardar',
+          { no: 'Corregir', suave: true })) return;
+    setGuardando(true);
+    try { await mandar('PUT', f); avisar('Guardado. ¡Bien ahí!'); }
+    catch (e) { avisar(e.message === 'Failed to fetch' ? 'Sin conexión: no se guardó.' : e.message, 'mal'); }
+    finally { setGuardando(false); }
+  }
+  async function borrar() {
+    if (!await confirmar('¿Borramos el registro del ' + fmt(fecha) + '?', 'No se puede deshacer.', 'Sí, borrar')) return;
+    try { await mandar('DELETE'); avisar('Registro borrado'); } catch (e) { avisar(e.message, 'mal'); }
+  }
+  const campo = (k, nombre, unidad) => (
+    <label>{nombre}
+      <div className="con-unidad">
+        <input type="text" inputMode="decimal" autoComplete="off" maxLength={5} value={f[k]} placeholder="—"
+          onChange={e => setF({ ...f, [k]: enMedida(e.target.value) })} aria-label={nombre + ' en ' + unidad} />
+        <span>{unidad}</span></div></label>);
+
+  return (<div>
+    <h2 style={{ marginBottom: 12 }}>Registro corporal</h2>
+    <div className="card">
+      <h3>{fecha === hoy ? 'Registro de hoy' : 'Registro del'} · {diaLargo(fecha)}</h3>
+      {otroDia
+        ? <label style={{ marginTop: 10 }}>Día<input type="date" max={hoy} value={fecha}
+            onChange={e => { if (e.target.value && e.target.value <= hoy) setFecha(e.target.value); }} /></label>
+        : <button className="agregar-nota" onClick={() => setOtroDia(true)}>Cargar otro día</button>}
+      <div className="medidas" style={{ marginTop: 8 }}>
+        {campo('peso', 'Peso', 'kg')}{campo('cintura', 'Cintura', 'cm')}{campo('cuello', 'Cuello', 'cm')}
+      </div>
+      <p className="chico" style={{ marginBottom: 12 }}>Pesate en ayunas, después de ir al baño, siempre en la misma balanza.
+        La cintura, a la altura del ombligo; el cuello, en la parte más gruesa. Las medidas son opcionales.</p>
+      <label>Nota (opcional)<input maxLength={140} value={f.nota} onChange={e => setF({ ...f, nota: e.target.value })}
+        placeholder="Ej: cené tarde, día de descanso" /></label>
+      <button className="btn" onClick={guardar} disabled={guardando}>{guardando ? 'Guardando...' : delDia ? 'Guardar cambios' : 'Guardar'}</button>
+      {delDia && <button className="agregar-nota" style={{ display: 'block', margin: '8px auto 0' }} onClick={borrar}>Borrar este registro</button>}
+      {fecha !== hoy && <button className="agregar-nota" style={{ display: 'block', margin: '0 auto' }}
+        onClick={() => { setFecha(hoy); setOtroDia(false); }}>Volver a hoy</button>}
+    </div>
+    {!regs ? <p className="suave">Cargando...</p>
+      : <VistaCorporal registros={regs} hoy={hoy} editar={x => { setFecha(x); setOtroDia(true); window.scrollTo(0, 0); }} />}
+  </div>);
+}
+
+/* ---------- plan nutricional y guía del alumno ---------- */
+function DocAlumno({ token, doc, tipo, alVer }) {
+  const titulo = tipo === 'nutricion' ? 'Plan nutricional' : 'Cómo empezar';
+  if (!doc) return (<div>
+    <h2 style={{ marginBottom: 12 }}>{titulo}</h2>
+    <div className="vacio"><p>{tipo === 'nutricion'
+      ? 'Tu entrenador todavía no cargó tu plan nutricional. Te va a aparecer acá apenas lo suba.'
+      : 'Tu entrenador todavía no cargó la guía.'}</p></div>
+  </div>);
+  const marcar = () => {
+    fetch('/api/alumno/' + token + '/documentos/' + doc.id + '/visto', { method: 'POST' }).catch(() => {});
+    if (alVer) alVer(tipo);
+  };
+  return (<div>
+    <h2>{titulo}</h2>
+    <p className="chico" style={{ marginTop: 2 }}>Actualizado el {fmt(doc.publicado.slice(0, 10))}/{doc.publicado.slice(0, 4)}</p>
+    {doc.nota && <div className="indicacion" style={{ marginTop: 12 }}><p><b>Nota de tu entrenador:</b> {doc.nota}</p></div>}
+    <VisorPDF key={doc.id} url={'/api/alumno/' + token + '/documentos/' + doc.id + '/archivo'} nombre={doc.nombre} alAbrir={marcar} />
+  </div>);
+}
+
 function VistaAlumno({ token }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
-  const [peso, setPeso] = useState('');
   const [verIndicacion, setVerIndicacion] = useState(false);
+  // Sección del menú: inicio (la rutina), registro, nutricion, guia, perfil o cuestionario.
+  const [seccion, setSeccion] = useState('inicio');
   const { avisar } = usarAviso();
+  const irA = s => { setSeccion(s); window.scrollTo(0, 0); };
 
   const [semana, setSemana] = useState(null);   // null = la que estoy entrenando
   // Marca del profe (plan completo): su color en toda la página y su nombre en la pestaña.
@@ -4308,7 +6083,6 @@ function VistaAlumno({ token }) {
         if (x.error) { setError(x.error); return; }
         setD(x);
         if (x.indicacion && !x.indicacion.leida) setVerIndicacion(true);
-        if (x.peso_hoy) setPeso(String(x.peso_hoy));
       })
       .catch(() => setError('No pudimos cargar tu rutina. Revisá tu conexión y probá de nuevo.'));
   }, [token, semana]);
@@ -4362,14 +6136,6 @@ function VistaAlumno({ token }) {
     } catch (e) { avisar(e.message, 'mal'); }
   }
 
-  async function guardarPeso() {
-    if (!peso) { avisar('Cargá tu peso', 'mal'); return; }
-    try {
-      await pedir('/seguimiento', { method: 'POST', body: JSON.stringify({ peso }) });
-      avisar('Peso del día guardado'); cargar();
-    } catch (e) { avisar(e.message, 'mal'); }
-  }
-
   async function entendido() {
     try { await pedir('/indicacion-leida', { method: 'POST', body: JSON.stringify({ id: d.indicacion.id }) }); }
     catch { /* si falla, la vuelve a ver la próxima vez */ }
@@ -4385,18 +6151,39 @@ function VistaAlumno({ token }) {
     const o = (d.observaciones || []).find(x => x.item_id === item.id && x.fecha === hoyISO());
     return o ? o.texto : '';
   };
+  // Lo de la semana que está mirando: la nota del profe y, si es la que está haciendo, la última vez.
+  const notaDe = item => ((d.notas || []).find(n => n.item_id === item.id) || {}).texto || '';
+  const ultimaDe = item => (d.ultima_vez || {})[item.id] || null;
+  const docs = d.documentos || {};
+  const cuest = d.cuestionario || { estado: 'no_enviado' };
+  const cuestAbierto = ['pendiente', 'en_progreso', 'actualizacion'].includes(cuest.estado);
+  const bloqueado = cuestAbierto && cuest.obligatorio;
+  const yaVio = tipo => setD(prev => prev && prev.documentos && prev.documentos[tipo]
+    ? { ...prev, documentos: { ...prev.documentos, [tipo]: { ...prev.documentos[tipo], nuevo: false } } } : prev);
 
-  const cabecera = (<>
+  // menu: las pestañas de arriba (en la compu); en el celular van en la barra de abajo.
+  const cabeza = menu => (<>
     {marca
       ? <div className="topbar"><div className="brand">
           {marca.logo && <img className="logo-marca" alt="" src={'/api/alumno/' + token + '/logo?v=' + marca.version} />}
           <h1>{marca.nombre || 'Tu rutina'}</h1><span className="con-app">con SmartTrainner</span>
-          <div className="derecha"><BotonTema /></div></div></div>
+          <div className="derecha"><BotonTema /></div></div>{menu}</div>
       : <div className="topbar"><div className="brand"><h1>SmartTrainner</h1><span className="hola">tu rutina</span>
-          <div className="derecha"><BotonTema /></div></div></div>}
+          <div className="derecha"><BotonTema /></div></div>{menu}</div>}
     {sinConexion &&
       <div className="sin-conexion" role="status">Sin conexión: estás viendo la última versión guardada de tu rutina.</div>}
   </>);
+  const cabecera = cabeza(null);
+
+  // Cuestionario obligatorio sin enviar: es lo único que ve (puede cortar y seguir otro día).
+  if (bloqueado || seccion === 'cuestionario') return (<div>
+    {cabecera}
+    <div className="wrap angosto">
+      <CuestionarioAlumno token={token} obligatorio={bloqueado}
+        irAGuia={docs.guia ? () => { cargar(); irA('guia'); } : null}
+        alTerminar={() => { cargar(); irA('inicio'); }} salir={bloqueado ? null : () => irA('inicio')} />
+    </div>
+  </div>);
 
   // Entrenando: solo se puede en la semana en curso y con un día que siga estando en la rutina.
   const enCurso = d.rutina && d.semana === d.semana_en_curso;
@@ -4404,7 +6191,7 @@ function VistaAlumno({ token }) {
   if (diaEntreno) return (<div>
     {cabecera}
     <div className="wrap angosto">
-      <ModoEntreno dia={diaEntreno} series={d.series || []} obsDe={obsDe}
+      <ModoEntreno dia={diaEntreno} series={d.series || []} obsDe={obsDe} ultimaDe={ultimaDe} notaDe={notaDe}
         guardarSerie={guardarSerie} borrarSerie={borrarSerie} observar={observar} terminar={terminarSesion}
         salir={salirEntreno}
         inicial={{ idx: entreno.idx, inicio: entreno.inicio,
@@ -4414,15 +6201,62 @@ function VistaAlumno({ token }) {
   // La sesión que terminó esta semana en cada día de la rutina.
   const sesionDe = dia => (d.sesiones || []).find(x => x.dia_id === dia.id);
 
-  return (<div>
-    {cabecera}
-    <div className="wrap angosto">
+  // Menú: Registro y Nutrición siempre; la guía solo si el profe cargó una.
+  const secciones = [['inicio', 'Inicio'], ['registro', 'Registro'], ['nutricion', 'Nutrición', docs.nutricion && docs.nutricion.nuevo]];
+  if (docs.guia) secciones.push(['guia', 'Cómo empezar', docs.guia.nuevo]);
+  secciones.push(['perfil', 'Perfil']);
+  const sec = secciones.some(s => s[0] === seccion) ? seccion : 'inicio';
+  const pesoHoy = d.registro_hoy && d.registro_hoy.peso != null;
+
+  let contenido;
+  if (sec === 'registro')
+    contenido = <RegistroAlumno token={token} hoy={d.hoy || hoyISO()} alGuardar={regs => {
+      const r = regs.find(x => x.fecha === (d.hoy || hoyISO()));
+      setD(prev => ({ ...prev, registro_hoy: r || null, peso_hoy: r ? r.peso : null }));
+    }} />;
+  else if (sec === 'nutricion') contenido = <DocAlumno token={token} doc={docs.nutricion} tipo="nutricion" alVer={yaVio} />;
+  else if (sec === 'guia') contenido = <DocAlumno token={token} doc={docs.guia} tipo="guia" alVer={yaVio} />;
+  else if (sec === 'perfil') contenido = (<div>
+    <h2 style={{ marginBottom: 12 }}>{d.nombre}</h2>
+    {cuestAbierto &&
+      <button className="tarjeta-link" onClick={() => irA('cuestionario')}>
+        <span><b>Tu cuestionario está pendiente</b><span className="chico" style={{ display: 'block' }}>Completalo para que tu profe arme tu plan.</span></span>
+        <span className="ir">Completar ›</span></button>}
+    <div className="card">
+      <h3 style={{ marginBottom: 6 }}>Mi cuestionario</h3>
+      <MiCuestionario token={token} />
+    </div>
+    <AvisoInstalar clave={'st_instalar_perfil_' + token} titulo="Tené tu rutina a mano"
+      texto="Instalala en tu celular: se abre con un toque y la ves aunque no tengas señal." />
+  </div>);
+  else contenido = (<div>
       <h2>Hola, {(d.nombre || '').split(' ')[0]}</h2>
 
       <div style={{ marginTop: 12 }}>
         <AvisoInstalar clave={'st_instalar_' + token} titulo="Tené tu rutina a mano"
           texto="Instalala en tu celular: se abre con un toque y la ves aunque no tengas señal." />
       </div>
+
+      {cuestAbierto &&
+        <button className="tarjeta-link" onClick={() => irA('cuestionario')}>
+          <span><b>{cuest.estado === 'actualizacion'
+            ? (cuest.alcance === 'todo' ? 'Tu entrenador te pidió que revises tu cuestionario' : 'Tu entrenador sumó preguntas a tu cuestionario')
+            : 'Completá tu cuestionario'}</b>
+            <span className="chico" style={{ display: 'block' }}>{cuest.estado === 'actualizacion' ? 'Respondelas acá.'
+              : 'Con tus respuestas tu profe arma tu plan a tu medida.'}</span></span>
+          <span className="ir">{cuest.estado === 'en_progreso' ? 'Seguir ›' : 'Responder ›'}</span></button>}
+
+      {!pesoHoy &&
+        <button className="tarjeta-link" onClick={() => irA('registro')}>
+          <b>¿Ya te pesaste hoy?</b><span className="ir">Registrar ›</span></button>}
+
+      {docs.guia && docs.guia.nuevo && !cuestAbierto &&
+        <div className="guia-destacada">
+          <span className="que-es">EMPEZÁ POR ACÁ</span>
+          <h3>Cómo empezar con tu entrenamiento</h3>
+          <p className="suave">Con qué peso arrancar, cómo leer tu plan y cómo anotar tus series.</p>
+          <button className="btn chico" style={{ marginTop: 12 }} onClick={() => irA('guia')}>Leer la guía</button>
+        </div>}
 
       {d.dias_para_vencer !== null && d.dias_para_vencer !== undefined && d.dias_para_vencer <= 3 &&
         <div className="recordatorio" role="alert">
@@ -4447,20 +6281,6 @@ function VistaAlumno({ token }) {
           <p style={{ marginTop: 6 }}>{d.indicacion.texto}</p>
         </div>}
 
-      <div className="card peso-dia">
-        <div className="row">
-          <div>
-            <h3>Tu peso de hoy</h3>
-            <p className="chico">{d.peso_hoy ? 'Ya lo cargaste. Podés corregirlo.' : 'Cargalo antes de entrenar.'}</p>
-          </div>
-          <div className="anotar" style={{ marginTop: 0 }}>
-            <input {...PROPS_KILOS} placeholder="kg" value={peso}
-              onChange={e => setPeso(enKilos(e.target.value))} aria-label="Tu peso corporal de hoy" />
-            <button className="btn chico" onClick={guardarPeso}>Guardar</button>
-          </div>
-        </div>
-      </div>
-
       {!d.rutina
         ? <div className="vacio" style={{ marginTop: 16 }}><p>Tu profe todavía no cargó tu rutina. Escribile y avisale.</p></div>
         : (<div>
@@ -4481,7 +6301,9 @@ function VistaAlumno({ token }) {
           {d.semana !== d.semana_en_curso &&
             <button className="btn linea chico" style={{ marginBottom: 14 }}
               onClick={() => setSemana(null)}>Volver a mi semana</button>}
-          <p className="suave" style={{ marginBottom: 18 }}>{d.rutina.nombre}</p>
+          <p className="suave" style={{ marginBottom: enCurso && Object.keys(d.ultima_vez || {}).length ? 4 : 18 }}>{d.rutina.nombre}</p>
+          {enCurso && !!Object.keys(d.ultima_vez || {}).length &&
+            <p className="chico" style={{ marginBottom: 18 }}>En cada ejercicio ves lo que hiciste la última vez, para saber con qué peso seguir.</p>}
           {d.rutina.dias.map((dia, i) => {
             const etiquetas = etiquetasBloque(dia.items);
             const ses = sesionDe(dia);
@@ -4506,21 +6328,30 @@ function VistaAlumno({ token }) {
                       Superserie {it.bloque}: hacé estos ejercicios seguidos y descansá al terminar la vuelta.</div>}
                   <EjercicioAlumno item={it} series={d.series || []} etiqueta={etiquetas[it.id]}
                     observacion={obsDe(it)} soloLectura={d.semana !== d.semana_en_curso}
+                    ultima={enCurso ? ultimaDe(it) : null} notaProfe={notaDe(it)}
                     onGuardar={guardarSerie} onBorrar={borrarSerie} onObservar={observar} />
                 </React.Fragment>))}
             </div>); })}
         </div>)}
+  </div>);
 
-      <div className="card">
-        <h3>Tu evolución</h3>
-        <p className="suave" style={{ marginBottom: 8 }}>El peso que fuiste cargando día a día.</p>
-        <LineaPeso puntos={d.seguimiento} />
-        {(d.seguimiento || []).slice(0, 6).map(s =>
-          <p className="suave" key={s.id} style={{ marginTop: 6 }}>
-            <b style={{ fontFamily: "'Archivo',sans-serif" }}>{s.peso} kg</b>{' el ' + fmt(s.fecha)}</p>)}
-      </div>
+  return (<div>
+    {cabeza(
+      <div className="tabs">
+        {secciones.map(([k, t, nuevo]) => (
+          <button key={k} className={'tab ' + (sec === k ? 'on' : '')} onClick={() => irA(k)}>
+            {t}{nuevo && <span className="punto" aria-label="nuevo" />}</button>))}
+      </div>)}
+    <div className="wrap angosto">
+      {contenido}
       {marca && <p className="pie-app">Hecho con SmartTrainner</p>}
     </div>
+
+    <nav className="barra-abajo" aria-label="Secciones">
+      {secciones.map(([k, t, nuevo]) => (
+        <button key={k} className={sec === k ? 'on' : ''} onClick={() => irA(k)}>
+          {k === 'guia' ? 'Guía' : t}{nuevo && <span className="punto" aria-label="nuevo" />}</button>))}
+    </nav>
 
     {verIndicacion && d.indicacion &&
       <Modal titulo="Tu profe te dejó una indicación" cerrar={entendido}>
@@ -5004,7 +6835,7 @@ function App() {
 
   const esAdmin = perfil && perfil.rol === 'admin';
   const tabs = [['hoy', 'Hoy'], ['alumnos', 'Alumnos'], ['agenda', 'Agenda'], ['negocio', 'Negocio'],
-                ['ejercicios', 'Ejercicios'], ['plantillas', 'Plantillas'], ['ayuda', 'Ayuda']];
+                ['ejercicios', 'Ejercicios'], ['plantillas', 'Plantillas'], ['config', 'Configuración'], ['ayuda', 'Ayuda']];
   if (esAdmin) tabs.push(['admin', 'Cuentas'], ['consultas', 'Consultas'], ['metricas', 'Métricas']);
 
   // Al cambiar de pestaña se refrescan los datos que esa vista necesita.
@@ -5027,6 +6858,7 @@ function App() {
   let contenido;
   if (tab === 'hoy') contenido = <Hoy perfil={perfil} abrirAlumno={abrirAlumno} irA={irA} />;
   else if (tab === 'negocio') contenido = <Negocio abrirAlumno={abrirAlumno} irAAyuda={() => irA('ayuda')} />;
+  else if (tab === 'config') contenido = <Configuracion perfil={perfil} />;
   else if (tab === 'metricas' && esAdmin) contenido = <Metricas />;
   else if (tab === 'consultas' && esAdmin) contenido = <Consultas />;
   else if (tab === 'ayuda') contenido = perfil

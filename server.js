@@ -233,6 +233,42 @@ const TABLAS = [
      esfuerzo INTEGER, nota TEXT, duracion INTEGER, creado TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS ix_sesiones_cliente ON sesiones(cliente_id, fecha)`,
   `CREATE INDEX IF NOT EXISTS ix_sesiones_cuenta ON sesiones(cuenta_id, fecha)`,
+  // Nota del entrenador para un ejercicio en una semana puntual del ciclo (ciclo = arranque del plan).
+  `CREATE TABLE IF NOT EXISTS notas_semana (
+     id TEXT PRIMARY KEY, cuenta_id TEXT NOT NULL, cliente_id TEXT NOT NULL, item_id TEXT NOT NULL,
+     ciclo TEXT NOT NULL, semana INTEGER NOT NULL, texto TEXT NOT NULL, creado TEXT NOT NULL)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ux_notas_semana ON notas_semana(cliente_id, item_id, ciclo, semana)`,
+  // Cuestionario de individualización. La plantilla base es una por entrenador (si no
+  // tiene fila, vale la precargada); cada alumno tiene su copia, que se edita aparte.
+  `CREATE TABLE IF NOT EXISTS cuestionario_base (
+     cuenta_id TEXT PRIMARY KEY, secciones TEXT NOT NULL, preguntas TEXT NOT NULL, actualizado TEXT)`,
+  `CREATE TABLE IF NOT EXISTS cuestionarios (
+     id TEXT PRIMARY KEY, cuenta_id TEXT NOT NULL, cliente_id TEXT NOT NULL,
+     secciones TEXT NOT NULL, preguntas TEXT NOT NULL,
+     estado TEXT NOT NULL, obligatorio INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 0,
+     borrador TEXT, paso INTEGER, pendientes TEXT, alcance TEXT,
+     asignado TEXT, empezado TEXT, completado TEXT, pedido TEXT, visto_pt INTEGER NOT NULL DEFAULT 1)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ux_cuestionarios_cliente ON cuestionarios(cliente_id)`,
+  `CREATE INDEX IF NOT EXISTS ix_cuestionarios_cuenta ON cuestionarios(cuenta_id)`,
+  // Cada envío guarda la "foto" de las preguntas con sus respuestas: el historial sigue
+  // siendo legible aunque después se editen o se quiten preguntas.
+  `CREATE TABLE IF NOT EXISTS cuestionario_envios (
+     id TEXT PRIMARY KEY, cuenta_id TEXT NOT NULL, cliente_id TEXT NOT NULL,
+     version INTEGER NOT NULL, enviado TEXT NOT NULL, respuestas TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ix_envios_cliente ON cuestionario_envios(cliente_id, version)`,
+  // PDFs: plan nutricional (por alumno) y guía "Cómo empezar" (general si cliente_id es NULL).
+  // El archivo va en la base, en partes, porque el disco del hosting se borra en cada deploy.
+  `CREATE TABLE IF NOT EXISTS documentos (
+     id TEXT PRIMARY KEY, cuenta_id TEXT NOT NULL, cliente_id TEXT, tipo TEXT NOT NULL,
+     nombre TEXT NOT NULL, tamano INTEGER NOT NULL, nota TEXT, vigente INTEGER NOT NULL DEFAULT 1,
+     subido TEXT NOT NULL, publicado TEXT NOT NULL, partes INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ix_documentos_cuenta ON documentos(cuenta_id, tipo, cliente_id)`,
+  `CREATE TABLE IF NOT EXISTS documento_partes (
+     documento_id TEXT NOT NULL, cuenta_id TEXT NOT NULL, n INTEGER NOT NULL, datos BLOB NOT NULL,
+     PRIMARY KEY (documento_id, n))`,
+  `CREATE TABLE IF NOT EXISTS documento_vistas (
+     documento_id TEXT NOT NULL, cuenta_id TEXT NOT NULL, cliente_id TEXT NOT NULL,
+     primera TEXT NOT NULL, ultima TEXT NOT NULL, PRIMARY KEY (documento_id, cliente_id))`,
   `CREATE INDEX IF NOT EXISTS ix_clientes_cuenta ON clientes(cuenta_id)`,
   `CREATE INDEX IF NOT EXISTS ix_clientes_token ON clientes(token)`,
   `CREATE INDEX IF NOT EXISTS ix_ejercicios_cuenta ON ejercicios(cuenta_id)`,
@@ -290,7 +326,13 @@ const COLUMNAS = [
   ['plantilla_items', 'descanso', 'INTEGER'],
   ['plantilla_items', 'intensidad', 'TEXT'],
   ['plantilla_items', 'tempo', 'TEXT'],
-  ['plantilla_items', 'bloque', 'TEXT']
+  ['plantilla_items', 'bloque', 'TEXT'],
+  // Registro corporal: además del peso, cintura y cuello. "origen" dice si lo cargó
+  // el alumno o salió del cuestionario. El peso puede quedar vacío si solo midió.
+  ['seguimiento', 'cintura', 'REAL'],
+  ['seguimiento', 'cuello', 'REAL'],
+  ['seguimiento', 'origen', 'TEXT'],
+  ['seguimiento', 'actualizado', 'TEXT']
 ];
 
 async function prepararBase() {
@@ -308,6 +350,10 @@ async function prepararBase() {
         GROUP BY cliente_id, fecha, item_id, numero)`);
   await db.execute(
     'CREATE UNIQUE INDEX IF NOT EXISTS ux_series_numero ON series_log(cliente_id, fecha, item_id, numero)');
+  // Registro corporal: uno por alumno y día. Si se colaron dos, queda el último.
+  await db.execute(
+    `DELETE FROM seguimiento WHERE rowid NOT IN (SELECT MAX(rowid) FROM seguimiento GROUP BY cliente_id, fecha)`);
+  await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS ux_seguimiento_dia ON seguimiento(cliente_id, fecha)');
   // Los grupos que ya estaban escritos en los ejercicios pasan a la tabla de grupos.
   const sueltos = await db.execute(
     `SELECT DISTINCT cuenta_id, grupo FROM ejercicios WHERE grupo IS NOT NULL AND trim(grupo) <> ''`);
@@ -395,7 +441,13 @@ async function topeAlcanzado(cuenta, recurso, sumar = 1) {
    Una fecha inválida no solo guarda basura: rompe el cálculo de semanas
    y hace fallar el registro del alumno más adelante.
 ------------------------------------------------------------------- */
-const esFecha = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(new Date(v + 'T00:00:00'));
+// Estricta: "2026-02-31" no es una fecha (JavaScript la pasaba al 3 de marzo).
+const esFecha = v => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v || ''));
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+};
 const esHora = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ''));
 
 // Devuelve el número si está en rango, o null si no sirve.
@@ -557,6 +609,15 @@ const semanaDe = (inicio, fecha) => {
 
 // Arranque del ciclo para filtrar lo anotado. Si la fecha es futura o no hay, no filtra.
 const desdeCiclo = inicio => (inicio && esFecha(inicio) && inicio <= hoy()) ? inicio : '0000-01-01';
+
+// Series en el orden en que se leen: por fecha, los ejercicios como están en la rutina
+// y las series de la 1 en adelante. Lo anotado fuera de la rutina va al final del día.
+const ordenarSeries = filas => filas.sort((a, b) =>
+  String(a.fecha).localeCompare(String(b.fecha)) ||
+  (a.item_orden == null ? 1e6 : a.item_orden) - (b.item_orden == null ? 1e6 : b.item_orden) ||
+  String(a.item_id || a.ejercicio_id).localeCompare(String(b.item_id || b.ejercicio_id)) ||
+  (a.numero || 0) - (b.numero || 0) ||
+  String(a.creado || '').localeCompare(String(b.creado || '')));
 
 // Transacción en curso (si la hay). Todo lo que pasa por data.q / data.run dentro de
 // data.enTransaccion() va a la misma transacción: o se guarda todo, o nada.
@@ -1587,15 +1648,19 @@ const data = {
              ORDER BY creado`, [cuentaId, clienteId, hoy()]),
 
   // Registros agrupados: semana -> fecha -> día de rutina -> ejercicio.
+  // Se traen las 400 series más nuevas, pero se muestran en el orden en que se hicieron:
+  // la semana más nueva primero y, adentro, los días por fecha, los ejercicios en el
+  // orden de la rutina y las series de la 1 en adelante (antes salían al revés).
   async registrosDe(cuentaId, clienteId) {
-    const filas = await data.q(
-      `SELECT s.*, e.nombre AS ejercicio, d.nombre AS dia_nombre, r.nombre AS rutina_nombre
+    const filas = ordenarSeries(await data.q(
+      `SELECT s.*, e.nombre AS ejercicio, d.nombre AS dia_nombre, r.nombre AS rutina_nombre, i.orden AS item_orden
          FROM series_log s
          JOIN ejercicios e ON e.id = s.ejercicio_id
          LEFT JOIN rutina_dias d ON d.id = s.dia_id
          LEFT JOIN rutinas r ON r.id = s.rutina_id
+         LEFT JOIN rutina_items i ON i.id = s.item_id
         WHERE s.cuenta_id = ? AND s.cliente_id = ?
-        ORDER BY s.fecha DESC, s.creado DESC LIMIT 400`, [cuentaId, clienteId]);
+        ORDER BY s.fecha DESC, s.creado DESC LIMIT 400`, [cuentaId, clienteId]));
 
     const semanas = new Map();
     for (const f of filas) {
@@ -1619,18 +1684,19 @@ const data = {
 
   // Vista detallada para el entrenador: semana -> fecha -> día -> ejercicio -> series.
   async progresoDe(cuentaId, clienteId) {
-    const series = await data.q(
-      `SELECT s.*, e.nombre AS ejercicio, d.nombre AS dia_nombre, r.nombre AS rutina_nombre
+    const series = ordenarSeries(await data.q(
+      `SELECT s.*, e.nombre AS ejercicio, d.nombre AS dia_nombre, r.nombre AS rutina_nombre, i.orden AS item_orden
          FROM series_log s
          JOIN ejercicios e ON e.id = s.ejercicio_id
          LEFT JOIN rutina_dias d ON d.id = s.dia_id
          LEFT JOIN rutinas r ON r.id = s.rutina_id
-        WHERE s.cuenta_id = ? AND s.cliente_id = ?
-        ORDER BY s.fecha DESC, s.numero`, [cuentaId, clienteId]);
+         LEFT JOIN rutina_items i ON i.id = s.item_id
+        WHERE s.cuenta_id = ? AND s.cliente_id = ?`, [cuentaId, clienteId]));
     const obs = await data.q(
       'SELECT * FROM observaciones WHERE cuenta_id = ? AND cliente_id = ?', [cuentaId, clienteId]);
     const pesos = await data.q(
-      'SELECT fecha, peso FROM seguimiento WHERE cuenta_id = ? AND cliente_id = ?', [cuentaId, clienteId]);
+      'SELECT fecha, peso FROM seguimiento WHERE cuenta_id = ? AND cliente_id = ? AND peso IS NOT NULL',
+      [cuentaId, clienteId]);
 
     const notaDe = (fecha, itemId, ejId) => {
       const o = obs.find(x => x.fecha === fecha &&
@@ -1674,8 +1740,9 @@ const data = {
     return filas.map(f => ({ semana: f.semana || 1, kg: f.kg }));
   },
 
+  // Los últimos pesos (los días que solo midió cintura o cuello no cuentan acá).
   seguimientoDe: (cuentaId, clienteId) =>
-    data.q(`SELECT * FROM seguimiento WHERE cuenta_id = ? AND cliente_id = ?
+    data.q(`SELECT * FROM seguimiento WHERE cuenta_id = ? AND cliente_id = ? AND peso IS NOT NULL
              ORDER BY fecha DESC LIMIT 60`, [cuentaId, clienteId]),
 
   /* --- asistencia --- */
@@ -1930,6 +1997,612 @@ const data = {
   clientePorToken: async token =>
     (await data.q('SELECT * FROM clientes WHERE token = ? AND activo = 1', [token]))[0]
 };
+
+/* ------------------------------------------------------------------
+   SEMANA POR SEMANA: notas del entrenador y "la última vez" del alumno
+------------------------------------------------------------------- */
+// Primer día de una semana del ciclo (la 1 arranca el día del inicio del plan).
+const inicioDeSemana = (inicio, semana) =>
+  esFecha(inicio) ? sumarDias(inicio, (Math.max(1, semana) - 1) * 7) : hoy();
+
+Object.assign(data, {
+  // Las notas que dejó el entrenador para una semana de una rutina.
+  // ciclo = el arranque del plan: si el plan se renueva con la misma rutina, la
+  // semana 1 nueva no hereda las notas de la semana 1 anterior.
+  notasDeLaSemana: (cuentaId, clienteId, rutinaId, semana, ciclo) =>
+    data.q(`SELECT n.item_id, n.texto, n.creado FROM notas_semana n
+              JOIN rutina_items i ON i.id = n.item_id AND i.cuenta_id = n.cuenta_id
+              JOIN rutina_dias d ON d.id = i.dia_id
+             WHERE n.cuenta_id = ? AND n.cliente_id = ? AND d.rutina_id = ? AND n.semana = ?
+               AND (? IS NULL OR n.ciclo = ?)
+             ORDER BY n.creado`, [cuentaId, clienteId, rutinaId, semana, ciclo || null, ciclo || null]),
+
+  async guardarNotaSemana(cuentaId, itemId, semana, texto) {
+    const it = (await data.q(
+      `SELECT i.id, r.cliente_id, c.inicio FROM rutina_items i
+         JOIN rutina_dias d ON d.id = i.dia_id JOIN rutinas r ON r.id = d.rutina_id
+         JOIN clientes c ON c.id = r.cliente_id AND c.cuenta_id = r.cuenta_id
+        WHERE i.id = ? AND i.cuenta_id = ? AND c.activo = 1`, [itemId, cuentaId]))[0];
+    if (!it) return null;
+    const ciclo = esFecha(it.inicio) ? it.inicio : '-';
+    const limpio = String(texto || '').trim().slice(0, 500);
+    const ya = (await data.q(
+      'SELECT id FROM notas_semana WHERE cliente_id = ? AND item_id = ? AND ciclo = ? AND semana = ?',
+      [it.cliente_id, itemId, ciclo, semana]))[0];
+    if (!limpio) {
+      if (ya) await data.run('DELETE FROM notas_semana WHERE id = ?', [ya.id]);
+      return { ok: true, texto: '' };
+    }
+    if (ya) await data.run('UPDATE notas_semana SET texto = ?, creado = ? WHERE id = ?', [limpio, ahora(), ya.id]);
+    else await data.run(
+      `INSERT INTO notas_semana (id, cuenta_id, cliente_id, item_id, ciclo, semana, texto, creado)
+       VALUES (?,?,?,?,?,?,?,?)`, [uid(), cuentaId, it.cliente_id, itemId, ciclo, semana, limpio, ahora()]);
+    return { ok: true, texto: limpio };
+  },
+
+  /* Lo que el alumno hizo la última vez en cada ejercicio, antes de la semana que mira.
+     Primero se busca el mismo ejercicio de la rutina; si es una rutina nueva (al renovar
+     cambian los ítems), el mismo ejercicio del banco. Mira hasta 4 meses para atrás. */
+  async ultimaVez(cuentaId, clienteId, items, antesDe) {
+    if (!items.length) return {};
+    const filas = await data.q(
+      `SELECT item_id, ejercicio_id, fecha, semana, numero, kg, reps, creado FROM series_log
+        WHERE cuenta_id = ? AND cliente_id = ? AND fecha < ? AND fecha >= ?
+        ORDER BY fecha DESC, numero, creado`,
+      [cuentaId, clienteId, antesDe, sumarDias(antesDe, -120)]);
+    const r = {};
+    for (const it of items) {
+      let base = filas.find(f => f.item_id === it.id);
+      if (!base) base = filas.find(f => f.ejercicio_id === it.ejercicio_id);
+      if (!base) continue;
+      const mismas = filas.filter(f => f.fecha === base.fecha &&
+        (base.item_id ? f.item_id === base.item_id : f.ejercicio_id === base.ejercicio_id && !f.item_id));
+      r[it.id] = { fecha: base.fecha, semana: base.semana || null,
+                   series: mismas.map((f, i) => ({ numero: f.numero || i + 1, kg: f.kg, reps: f.reps })) };
+    }
+    return r;
+  },
+
+  // Vista del entrenador: una semana de una rutina, con lo anotado y sus notas.
+  async semanaDeRutina(cuentaId, c, rutinaId, pedida) {
+    const rutinas = await data.rutinasDe(cuentaId, c.id);
+    const elegida = rutinaId ? rutinas.find(r => r.id === rutinaId) : rutinas[0];
+    if (!elegida) return null;
+    const actual = rutinas[0] && rutinas[0].id === elegida.id;
+    const rutina = await data.rutinaCompleta(cuentaId, elegida.id);
+    const enCurso = semanaDe(c.inicio);
+    const items = rutina.dias.flatMap(d => d.items);
+    const desde = actual ? desdeCiclo(c.inicio) : '0000-01-01';
+    const conDatos = (await data.q(
+      'SELECT DISTINCT semana FROM series_log WHERE cuenta_id = ? AND cliente_id = ? AND rutina_id = ? AND fecha >= ?',
+      [cuentaId, c.id, elegida.id, desde])).map(f => Number(f.semana || 1)).sort((a, b) => a - b);
+    const total = Math.min(52, Math.max(
+      actual && c.vence && esFecha(c.vence) && esFecha(c.inicio) ? Math.ceil(diasEntre(c.inicio, c.vence) / 7) : 4,
+      actual ? enCurso : 0, conDatos.length ? conDatos[conDatos.length - 1] : 0));
+    const semana = pedida == null
+      ? (actual ? Math.min(enCurso, total) : (conDatos[conDatos.length - 1] || 1))
+      : Math.max(1, Math.min(total, pedida));
+    return {
+      rutinas: rutinas.map(r => ({ id: r.id, nombre: r.nombre, inicio: r.inicio })),
+      rutina, actual, semana, semana_en_curso: actual ? enCurso : null, semanas_totales: total,
+      semanas_con_datos: conDatos,
+      inicio_semana: actual ? inicioDeSemana(c.inicio, semana) : null,
+      series: await data.q(
+        `SELECT * FROM series_log WHERE cuenta_id = ? AND cliente_id = ? AND rutina_id = ? AND semana = ? AND fecha >= ?
+          ORDER BY fecha, numero`, [cuentaId, c.id, elegida.id, semana, desde]),
+      observaciones: await data.q(
+        `SELECT o.* FROM observaciones o JOIN rutina_items i ON i.id = o.item_id
+           JOIN rutina_dias d ON d.id = i.dia_id
+          WHERE o.cuenta_id = ? AND o.cliente_id = ? AND d.rutina_id = ? AND o.semana = ? AND o.fecha >= ?
+          ORDER BY o.fecha`, [cuentaId, c.id, elegida.id, semana, desde]),
+      sesiones: await data.q(
+        `SELECT * FROM sesiones WHERE cuenta_id = ? AND cliente_id = ? AND rutina_id = ? AND semana = ? AND fecha >= ?`,
+        [cuentaId, c.id, elegida.id, semana, desde]),
+      // De la rutina actual, solo las notas de este ciclo; de una vieja, todas las que tenga.
+      notas: await data.notasDeLaSemana(cuentaId, c.id, elegida.id, semana,
+        actual ? (esFecha(c.inicio) ? c.inicio : '-') : null),
+      ultima_vez: actual ? await data.ultimaVez(cuentaId, c.id, items, inicioDeSemana(c.inicio, semana)) : {}
+    };
+  }
+});
+
+/* ------------------------------------------------------------------
+   REGISTRO CORPORAL: peso, cintura y cuello, uno por día
+   Usa la tabla "seguimiento" de siempre (el peso del día que ya cargaban
+   los alumnos), con dos medidas más.
+------------------------------------------------------------------- */
+const RANGO_CORPORAL = { peso: [30, 300, 'El peso', 'kg'], cintura: [40, 200, 'La cintura', 'cm'],
+                         cuello: [20, 70, 'El cuello', 'cm'] };
+
+// Devuelve { error } o { valores: { peso, cintura, cuello, nota } } con un decimal.
+function revisarRegistro(b) {
+  b = b || {};
+  const valores = {};
+  for (const [k, [min, max, nombre, unidad]] of Object.entries(RANGO_CORPORAL)) {
+    const v = b[k];
+    if (v === '' || v === null || v === undefined) { valores[k] = null; continue; }
+    const n = numeroEn(decimal(String(v)), min, max);
+    if (n === null) return { error: `${nombre} tiene que estar entre ${min} y ${max} ${unidad}.` };
+    valores[k] = Math.round(n * 10) / 10;
+  }
+  if (valores.peso === null && valores.cintura === null && valores.cuello === null)
+    return { error: 'Cargá al menos el peso, la cintura o el cuello.' };
+  const nota = String(b.nota || '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
+  if (nota.length > 140) return { error: 'La nota puede tener hasta 140 caracteres.' };
+  valores.nota = nota || null;
+  return { valores };
+}
+
+// Resumen para la lista del entrenador: último peso, tendencia de la semana y días sin registrar.
+// La tendencia es el promedio de los últimos 7 días contra el de los 7 anteriores.
+function resumenCorporal(filas, h) {
+  const conPeso = filas.filter(f => f.peso != null).sort((a, b) => b.fecha.localeCompare(a.fecha));
+  const promedio = (desde, hasta) => {
+    const xs = conPeso.filter(f => f.fecha >= desde && f.fecha <= hasta).map(f => Number(f.peso));
+    return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
+  };
+  const ult7 = promedio(sumarDias(h, -6), h), ant7 = promedio(sumarDias(h, -13), sumarDias(h, -7));
+  const ultimo = filas.map(f => f.fecha).filter(f => f <= h).sort().pop() || null;
+  return {
+    ultimo_peso: conPeso[0] ? Number(conPeso[0].peso) : null,
+    fecha_peso: conPeso[0] ? conPeso[0].fecha : null,
+    ultimo_registro: ultimo,
+    dias_sin_registrar: ultimo ? diasEntre(ultimo, h) : null,
+    promedio_7: ult7 === null ? null : Math.round(ult7 * 10) / 10,
+    tendencia: ult7 !== null && ant7 !== null ? Math.round((ult7 - ant7) * 10) / 10 : null
+  };
+}
+
+Object.assign(data, {
+  registroDe: (cuentaId, clienteId) =>
+    data.q(`SELECT id, fecha, peso, cintura, cuello, nota, origen, semana FROM seguimiento
+             WHERE cuenta_id = ? AND cliente_id = ? ORDER BY fecha DESC LIMIT 1500`, [cuentaId, clienteId]),
+
+  // Un registro por día. mezclar = true (cuestionario) solo completa los valores que trae.
+  async guardarRegistro(c, fecha, v, origen = 'alumno', mezclar = false) {
+    const ya = (await data.q('SELECT * FROM seguimiento WHERE cliente_id = ? AND fecha = ?', [c.id, fecha]))[0];
+    const val = k => (mezclar && v[k] == null && ya ? ya[k] : v[k]);
+    if (ya) {
+      await data.run(
+        `UPDATE seguimiento SET peso = ?, cintura = ?, cuello = ?, nota = ?, origen = ?, actualizado = ?
+          WHERE id = ?`,
+        [val('peso'), val('cintura'), val('cuello'), mezclar ? (ya.nota || v.nota || null) : v.nota,
+         mezclar ? (ya.origen || origen) : origen, ahora(), ya.id]);
+      return;
+    }
+    try {
+      await data.run(
+        `INSERT INTO seguimiento (id, cuenta_id, cliente_id, fecha, peso, cintura, cuello, nota, origen, semana, creado, actualizado)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [uid(), c.cuenta_id, c.id, fecha, v.peso, v.cintura, v.cuello, v.nota || null, origen,
+         semanaDe(c.inicio, fecha), ahora(), ahora()]);
+    } catch (e) {
+      // Dos guardados seguidos del mismo día: el segundo corrige al primero.
+      if (!/UNIQUE/i.test(String(e.message))) throw e;
+      await data.run(`UPDATE seguimiento SET peso = ?, cintura = ?, cuello = ?, nota = ?, actualizado = ?
+                       WHERE cliente_id = ? AND fecha = ?`,
+        [v.peso, v.cintura, v.cuello, v.nota || null, ahora(), c.id, fecha]);
+    }
+  },
+
+  borrarRegistro: (c, fecha) =>
+    data.run('DELETE FROM seguimiento WHERE cliente_id = ? AND cuenta_id = ? AND fecha = ?', [c.id, c.cuenta_id, fecha]),
+
+  // Para la lista de alumnos: registro corporal y estado del cuestionario de cada uno.
+  async indicadoresAlumnos(cuentaId) {
+    const h = hoy();
+    const corp = await data.q(
+      `SELECT g.cliente_id, g.fecha, g.peso FROM seguimiento g
+         JOIN clientes c ON c.id = g.cliente_id AND c.cuenta_id = g.cuenta_id
+        WHERE g.cuenta_id = ? AND c.activo = 1 AND g.fecha >= ?`, [cuentaId, sumarDias(h, -400)]);
+    const porAlumno = {};
+    for (const f of corp) (porAlumno[f.cliente_id] = porAlumno[f.cliente_id] || []).push(f);
+    const cues = await data.q('SELECT cliente_id, estado, visto_pt, obligatorio FROM cuestionarios WHERE cuenta_id = ?', [cuentaId]);
+    const r = {};
+    for (const c of await data.clientes(cuentaId)) {
+      const q = cues.find(x => x.cliente_id === c.id);
+      r[c.id] = {
+        corporal: resumenCorporal(porAlumno[c.id] || [], h),
+        cuestionario: q ? { estado: q.estado, nuevo: !q.visto_pt, obligatorio: !!q.obligatorio }
+                        : { estado: 'no_enviado', nuevo: false, obligatorio: false }
+      };
+    }
+    return r;
+  }
+});
+
+/* ------------------------------------------------------------------
+   CUESTIONARIO DE INDIVIDUALIZACIÓN
+   La plantilla base viene precargada (cuestionario-base.json). Cada alumno
+   tiene su copia: editarla no toca la de nadie más ni la base.
+   Estados: no_enviado (sin fila), pendiente, en_progreso, completado y
+   actualizacion (el entrenador le pidió responder lo nuevo o revisar todo).
+------------------------------------------------------------------- */
+const SEMILLA_CUESTIONARIO = require('./cuestionario-base.json');
+const copia = x => JSON.parse(JSON.stringify(x));
+const TIPOS_PREGUNTA = ['texto_corto', 'texto_largo', 'numero', 'si_no', 'opcion_unica', 'hora'];
+const LARGO_TEXTO = { texto_corto: 200, texto_largo: 2000 };
+const VINCULOS = ['peso', 'cintura', 'cuello'];
+const CLAVE_PREGUNTA = /^[a-z0-9_]{1,40}$/;
+const sinControl = v => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+
+// Revisa y ordena un cuestionario armado en el editor. Devuelve { error } o { secciones, preguntas }.
+function revisarCuestionario(b) {
+  b = b || {};
+  if (!Array.isArray(b.secciones) || !b.secciones.length || b.secciones.length > 12)
+    return { error: 'El cuestionario tiene que tener entre 1 y 12 secciones.' };
+  const secciones = [];
+  for (const s of b.secciones) {
+    const key = String((s || {}).key || '');
+    if (!CLAVE_PREGUNTA.test(key) || secciones.some(x => x.key === key))
+      return { error: 'Hay una sección con un identificador inválido.' };
+    const titulo = sinControl(s.titulo);
+    if (!titulo) return { error: 'Cada sección necesita un título.' };
+    if (titulo.length > 80) return { error: 'El título de una sección puede tener hasta 80 caracteres.' };
+    secciones.push({ key, titulo, orden: secciones.length + 1 });
+  }
+  if (!Array.isArray(b.preguntas) || b.preguntas.length > 100)
+    return { error: 'El cuestionario puede tener hasta 100 preguntas.' };
+  const preguntas = [], vinculos = new Set();
+  for (const p0 of b.preguntas) {
+    const p = p0 || {};
+    const key = String(p.key || '');
+    if (!CLAVE_PREGUNTA.test(key) || preguntas.some(x => x.key === key))
+      return { error: 'Hay una pregunta con un identificador inválido o repetido.' };
+    if (!secciones.some(s => s.key === p.seccion)) return { error: 'Cada pregunta tiene que estar en una sección.' };
+    const texto = sinControl(p.texto);
+    if (!texto) return { error: 'Escribí el texto de cada pregunta.' };
+    if (texto.length > 300) return { error: 'Una pregunta puede tener hasta 300 caracteres.' };
+    if (!TIPOS_PREGUNTA.includes(p.tipo)) return { error: `"${texto.slice(0, 40)}": el tipo de respuesta no es válido.` };
+    const q = { key, seccion: p.seccion, texto, tipo: p.tipo, obligatoria: !!p.obligatoria };
+    const ayuda = sinControl(p.ayuda);
+    if (ayuda.length > 300) return { error: 'La ayuda de una pregunta puede tener hasta 300 caracteres.' };
+    if (ayuda) q.ayuda = ayuda;
+    if (p.tipo === 'numero') {
+      const unidad = sinControl(p.unidad);
+      if (unidad.length > 12) return { error: 'La unidad puede tener hasta 12 caracteres.' };
+      if (unidad) q.unidad = unidad;
+      for (const k of ['min', 'max']) {
+        if (p[k] === '' || p[k] == null) continue;
+        const n = Number(decimal(String(p[k])));
+        if (!isFinite(n)) return { error: `"${texto.slice(0, 40)}": el mínimo y el máximo tienen que ser números.` };
+        q[k] = n;
+      }
+      if (q.min != null && q.max != null && q.min > q.max)
+        return { error: `"${texto.slice(0, 40)}": el mínimo no puede ser mayor que el máximo.` };
+      const dec = p.decimales == null || p.decimales === '' ? 0 : Number(p.decimales);
+      if (!Number.isInteger(dec) || dec < 0 || dec > 3) return { error: 'Los decimales van de 0 a 3.' };
+      q.decimales = dec;
+      if (p.vincula_registro) {
+        if (!VINCULOS.includes(p.vincula_registro)) return { error: 'Ese vínculo con el registro corporal no existe.' };
+        if (vinculos.has(p.vincula_registro)) return { error: 'Dos preguntas no pueden cargar la misma medida.' };
+        vinculos.add(p.vincula_registro);
+        q.vincula_registro = p.vincula_registro;
+      }
+    }
+    if (p.tipo === 'opcion_unica') {
+      const ops = (Array.isArray(p.opciones) ? p.opciones : []).map(sinControl).filter(Boolean);
+      if (ops.length < 2 || ops.length > 30) return { error: `"${texto.slice(0, 40)}": poné entre 2 y 30 opciones.` };
+      if (ops.some(o => o.length > 150)) return { error: 'Cada opción puede tener hasta 150 caracteres.' };
+      if (new Set(ops).size !== ops.length) return { error: `"${texto.slice(0, 40)}": hay opciones repetidas.` };
+      q.opciones = ops;
+    }
+    if (p.condicion && p.condicion.pregunta) {
+      const valor = sinControl(p.condicion.valor);
+      if (!['igual', 'distinto'].includes(p.condicion.operador) || !valor || valor.length > 150)
+        return { error: `"${texto.slice(0, 40)}": la condición para mostrarla no es válida.` };
+      q.condicion = { pregunta: String(p.condicion.pregunta), operador: p.condicion.operador, valor };
+    }
+    if (['si_no', 'opcion_unica'].includes(p.tipo) && p.destacar_si) {
+      const v = sinControl(p.destacar_si);
+      if (v.length > 150) return { error: 'El valor a destacar es muy largo.' };
+      if (v) q.destacar_si = v;
+    }
+    if (['texto_corto', 'texto_largo'].includes(p.tipo) && p.destacar_si_no_vacio_distinto_de != null) {
+      const v = sinControl(p.destacar_si_no_vacio_distinto_de);
+      if (v.length > 60) return { error: 'El valor a destacar es muy largo.' };
+      q.destacar_si_no_vacio_distinto_de = v;
+    }
+    preguntas.push(q);
+  }
+  // Las condiciones apuntan a otra pregunta de opciones, sin vueltas en círculo.
+  const porKey = new Map(preguntas.map(q => [q.key, q]));
+  for (const q of preguntas) {
+    if (!q.condicion) continue;
+    const ref = porKey.get(q.condicion.pregunta);
+    if (!ref || ref.key === q.key || !['si_no', 'opcion_unica'].includes(ref.tipo))
+      return { error: `"${q.texto.slice(0, 40)}": la condición tiene que depender de otra pregunta de Sí/No u opciones.` };
+    let x = ref, vueltas = 0;
+    while (x && x.condicion && vueltas++ < 100) {
+      if (x.condicion.pregunta === q.key) return { error: 'Hay preguntas que dependen una de otra en círculo.' };
+      x = porKey.get(x.condicion.pregunta);
+    }
+  }
+  // Orden: el de las secciones y, adentro, el que trae la lista.
+  const pos = new Map(secciones.map((s, i) => [s.key, i]));
+  const enOrden = preguntas.map((q, i) => [q, i]).sort((a, b) => pos.get(a[0].seccion) - pos.get(b[0].seccion) || a[1] - b[1]);
+  const cuenta = {};
+  return { secciones, preguntas: enOrden.map(([q]) => Object.assign(q, { orden: (cuenta[q.seccion] = (cuenta[q.seccion] || 0) + 1) })) };
+}
+
+// Qué preguntas se ven con estas respuestas (las condicionales dependen de otra).
+function preguntasVisibles(preguntas, resp) {
+  const porKey = new Map(preguntas.map(p => [p.key, p]));
+  const memo = {};
+  const ver = (p, prof) => {
+    if (memo[p.key] !== undefined) return memo[p.key];
+    if (!p.condicion) return (memo[p.key] = true);
+    const ref = porKey.get(p.condicion.pregunta);
+    if (!ref || prof > 50) return (memo[p.key] = true);
+    const v = ver(ref, prof + 1) ? resp[ref.key] : null;
+    const hay = v != null && String(v) !== '';
+    const igual = hay && String(v) === p.condicion.valor;
+    return (memo[p.key] = p.condicion.operador === 'distinto' ? hay && !igual : igual);
+  };
+  return new Set(preguntas.filter(p => ver(p, 0)).map(p => p.key));
+}
+
+// Una respuesta: { valor } (null si está vacía) o { error } con el texto para el alumno.
+function valorRespuesta(p, v) {
+  if (v === null || v === undefined || String(v).trim() === '') return { valor: null };
+  if (p.tipo === 'numero') {
+    const n = Number(decimal(String(v)));
+    const rango = `Revisá este número: tiene que estar entre ${p.min ?? '…'} y ${p.max ?? '…'}${p.unidad ? ' ' + p.unidad : ''}.`;
+    if (!isFinite(n)) return { error: 'Escribí solo el número.' };
+    if ((p.min != null && n < p.min) || (p.max != null && n > p.max)) return { error: rango };
+    const f = Math.pow(10, p.decimales || 0);
+    return { valor: Math.round(n * f) / f };
+  }
+  if (p.tipo === 'si_no') return ['Sí', 'No'].includes(String(v)) ? { valor: String(v) } : { error: 'Elegí Sí o No.' };
+  if (p.tipo === 'opcion_unica')
+    return (p.opciones || []).includes(String(v)) ? { valor: String(v) } : { error: 'Elegí una de las opciones.' };
+  if (p.tipo === 'hora') return esHora(String(v)) ? { valor: String(v) } : { error: 'Poné la hora como 07:30.' };
+  const t = sinControl(v), max = LARGO_TEXTO[p.tipo] || 200;
+  if (t.length > max) return { error: `Puede tener hasta ${max} caracteres.` };
+  return { valor: t };
+}
+
+// Revisa todas las respuestas para enviar. Las preguntas ocultas no se guardan.
+function revisarRespuestas(c, resp) {
+  resp = resp && typeof resp === 'object' ? resp : {};
+  const crudas = {};
+  for (const p of c.preguntas) if (resp[p.key] != null) crudas[p.key] = resp[p.key];
+  const ver = preguntasVisibles(c.preguntas, crudas);
+  const respuestas = {}, errores = {};
+  for (const p of c.preguntas) {
+    if (!ver.has(p.key)) continue;
+    const r = valorRespuesta(p, crudas[p.key]);
+    if (r.error) errores[p.key] = r.error;
+    else if (r.valor === null) { if (p.obligatoria) errores[p.key] = 'Completá esta respuesta para seguir.'; }
+    else respuestas[p.key] = r.valor;
+  }
+  return { respuestas, errores };
+}
+
+// Borrador: se guarda lo que haya escrito, sin validar, solo de preguntas que existen.
+function limpiarBorrador(preguntas, resp) {
+  const r = {};
+  if (!resp || typeof resp !== 'object') return r;
+  for (const p of preguntas) {
+    const v = resp[p.key];
+    if (v === null || v === undefined || v === '') continue;
+    r[p.key] = sinControl(v).slice(0, LARGO_TEXTO.texto_largo);
+  }
+  return r;
+}
+
+// La "foto" de un envío: cada pregunta con su texto de ese momento y la respuesta.
+const fotoDelEnvio = (c, respuestas) => c.preguntas.map(p => ({
+  key: p.key, seccion: p.seccion,
+  seccion_titulo: (c.secciones.find(s => s.key === p.seccion) || {}).titulo || '',
+  texto: p.texto, tipo: p.tipo, unidad: p.unidad || null, opciones: p.opciones || null,
+  destacar_si: p.destacar_si || null, destacar_si_no_vacio_distinto_de: p.destacar_si_no_vacio_distinto_de ?? null,
+  valor: respuestas[p.key] === undefined ? null : respuestas[p.key]
+}));
+
+// Preguntas nuevas o cambiadas desde el último envío (las que el alumno tiene que responder).
+function preguntasCambiadas(c, foto) {
+  if (!foto) return c.preguntas.map(p => p.key);
+  const antes = new Map(foto.map(x => [x.key, x]));
+  return c.preguntas.filter(p => {
+    const a = antes.get(p.key);
+    if (!a) return true;
+    if (a.texto !== p.texto || a.tipo !== p.tipo) return true;
+    if (p.tipo === 'opcion_unica' && a.valor != null && !(p.opciones || []).includes(a.valor)) return true;
+    return false;
+  }).map(p => p.key);
+}
+
+const leerCuestionario = f => f && Object.assign({}, f, {
+  secciones: JSON.parse(f.secciones), preguntas: JSON.parse(f.preguntas),
+  borrador: f.borrador ? JSON.parse(f.borrador) : null,
+  pendientes: f.pendientes ? JSON.parse(f.pendientes) : null,
+  obligatorio: !!f.obligatorio, visto_pt: !!f.visto_pt
+});
+
+Object.assign(data, {
+  async cuestionarioBase(cuentaId) {
+    const f = (await data.q('SELECT * FROM cuestionario_base WHERE cuenta_id = ?', [cuentaId]))[0];
+    if (f) return { secciones: JSON.parse(f.secciones), preguntas: JSON.parse(f.preguntas), actualizado: f.actualizado };
+    return { secciones: copia(SEMILLA_CUESTIONARIO.secciones), preguntas: copia(SEMILLA_CUESTIONARIO.preguntas), actualizado: null };
+  },
+
+  guardarCuestionarioBase: (cuentaId, c) =>
+    data.run(`INSERT INTO cuestionario_base (cuenta_id, secciones, preguntas, actualizado) VALUES (?,?,?,?)
+              ON CONFLICT(cuenta_id) DO UPDATE SET secciones = excluded.secciones, preguntas = excluded.preguntas,
+                                                   actualizado = excluded.actualizado`,
+      [cuentaId, JSON.stringify(c.secciones), JSON.stringify(c.preguntas), ahora()]),
+
+  restaurarCuestionarioBase: cuentaId => data.run('DELETE FROM cuestionario_base WHERE cuenta_id = ?', [cuentaId]),
+
+  cuestionarioDe: async (cuentaId, clienteId) => leerCuestionario((await data.q(
+    'SELECT * FROM cuestionarios WHERE cuenta_id = ? AND cliente_id = ?', [cuentaId, clienteId]))[0]),
+
+  enviosDe: (cuentaId, clienteId) =>
+    data.q(`SELECT id, version, enviado FROM cuestionario_envios WHERE cuenta_id = ? AND cliente_id = ?
+             ORDER BY version DESC`, [cuentaId, clienteId]),
+
+  async envio(cuentaId, clienteId, id) {
+    const f = (await data.q(
+      `SELECT * FROM cuestionario_envios WHERE cuenta_id = ? AND cliente_id = ? AND ${id ? 'id = ?' : '1 = 1'}
+        ORDER BY version DESC LIMIT 1`, id ? [cuentaId, clienteId, id] : [cuentaId, clienteId]))[0];
+    return f ? Object.assign({}, f, { respuestas: JSON.parse(f.respuestas) }) : null;
+  },
+
+  // Le manda el cuestionario a un alumno (copia de la base). Si ya lo tiene sin
+  // terminar, solo cambia si es obligatorio. Si ya lo respondió, no hace nada.
+  async asignarCuestionario(cuentaId, clienteId, obligatorio) {
+    const ya = await data.cuestionarioDe(cuentaId, clienteId);
+    if (ya) {
+      if (ya.estado !== 'completado')
+        await data.run('UPDATE cuestionarios SET obligatorio = ? WHERE id = ?', [obligatorio ? 1 : 0, ya.id]);
+      return { ya: true, estado: ya.estado };
+    }
+    const base = await data.cuestionarioBase(cuentaId);
+    try {
+      await data.run(
+        `INSERT INTO cuestionarios (id, cuenta_id, cliente_id, secciones, preguntas, estado, obligatorio, version, asignado, visto_pt)
+         VALUES (?,?,?,?,?,'pendiente',?,0,?,1)`,
+        [uid(), cuentaId, clienteId, JSON.stringify(base.secciones), JSON.stringify(base.preguntas),
+         obligatorio ? 1 : 0, ahora()]);
+    } catch (e) { if (!/UNIQUE/i.test(String(e.message))) throw e; }
+    return { ya: false, estado: 'pendiente' };
+  },
+
+  async guardarBorrador(c, q, respuestas, paso) {
+    const estado = q.estado === 'pendiente' ? 'en_progreso' : q.estado;
+    await data.run(`UPDATE cuestionarios SET borrador = ?, paso = ?, estado = ?, empezado = COALESCE(empezado, ?)
+                     WHERE id = ?`,
+      [JSON.stringify(limpiarBorrador(q.preguntas, respuestas)), paso, estado, ahora(), q.id]);
+    return estado;
+  },
+
+  async enviarCuestionario(c, q, respuestas) {
+    const version = (q.version || 0) + 1, cuando = ahora(), h = hoy();
+    await data.enTransaccion(async () => {
+      await data.run(
+        'INSERT INTO cuestionario_envios (id, cuenta_id, cliente_id, version, enviado, respuestas) VALUES (?,?,?,?,?,?)',
+        [uid(), c.cuenta_id, c.id, version, cuando, JSON.stringify(fotoDelEnvio(q, respuestas))]);
+      await data.run(`UPDATE cuestionarios SET estado = 'completado', version = ?, completado = ?, borrador = NULL,
+                        paso = NULL, pendientes = NULL, alcance = NULL, pedido = NULL, visto_pt = 0
+                       WHERE id = ?`, [version, cuando, q.id]);
+      // Peso, cintura y cuello del cuestionario son el primer registro corporal.
+      const med = { peso: null, cintura: null, cuello: null, nota: null };
+      for (const p of q.preguntas) {
+        const n = Number(respuestas[p.key]);
+        if (p.vincula_registro && isFinite(n)) {
+          const [min, max] = RANGO_CORPORAL[p.vincula_registro];
+          if (n >= min && n <= max) med[p.vincula_registro] = Math.round(n * 10) / 10;
+        }
+      }
+      if (med.peso != null || med.cintura != null || med.cuello != null)
+        await data.guardarRegistro(c, h, med, 'cuestionario', true);
+      // Si la ficha no tenía altura o peso inicial, se completan con lo que contestó.
+      const alt = q.preguntas.find(p => p.key === 'altura' && p.tipo === 'numero');
+      const altura = alt ? numeroEn(respuestas[alt.key], ...RANGOS.altura) : null;
+      await data.run(`UPDATE clientes SET altura = COALESCE(altura, ?), peso_inicial = COALESCE(peso_inicial, ?)
+                       WHERE id = ? AND cuenta_id = ?`, [altura, med.peso, c.id, c.cuenta_id]);
+    });
+    return { version };
+  }
+});
+
+/* ------------------------------------------------------------------
+   DOCUMENTOS (PDF): plan nutricional y guía "Cómo empezar"
+   Se guardan en la base, partidos en pedazos de 512 KB: así sobreviven a los
+   deploys sin depender del disco del servidor. Solo se sirven a través de la
+   API, que revisa que el alumno (por su link) o el entrenador tengan acceso.
+------------------------------------------------------------------- */
+const TIPOS_DOC = ['nutricion', 'guia'];
+const PDF_MAX = 15 * 1024 * 1024;
+const PARTE_PDF = 512 * 1024;
+const HISTORIAL_DOCS = 10;   // versiones anteriores que se guardan por alumno y tipo
+const esPDF = buf => buf.length > 5 && buf.slice(0, 5).toString('latin1') === '%PDF-';
+const nombrePDF = n => {
+  let t = sinControl(n).replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
+  if (!t) t = 'documento.pdf';
+  return /\.pdf$/i.test(t) ? t : t + '.pdf';
+};
+const datosDoc = d => d && { id: d.id, tipo: d.tipo, nombre: d.nombre, tamano: d.tamano, nota: d.nota,
+  subido: d.subido, publicado: d.publicado, general: d.cliente_id == null };
+
+Object.assign(data, {
+  documento: async (cuentaId, id) =>
+    (await data.q('SELECT * FROM documentos WHERE id = ? AND cuenta_id = ?', [id, cuentaId]))[0],
+
+  documentoVigente: async (cuentaId, clienteId, tipo) =>
+    (await data.q(`SELECT * FROM documentos WHERE cuenta_id = ? AND tipo = ? AND cliente_id IS ? AND vigente = 1
+                    ORDER BY publicado DESC LIMIT 1`, [cuentaId, tipo, clienteId || null]))[0],
+
+  historialDocs: (cuentaId, clienteId, tipo) =>
+    data.q(`SELECT * FROM documentos WHERE cuenta_id = ? AND tipo = ? AND cliente_id IS ? AND vigente = 0
+             ORDER BY subido DESC LIMIT ?`, [cuentaId, tipo, clienteId || null, HISTORIAL_DOCS]),
+
+  vista: async (docId, clienteId) =>
+    (await data.q('SELECT primera, ultima FROM documento_vistas WHERE documento_id = ? AND cliente_id = ?',
+      [docId, clienteId]))[0] || null,
+
+  // Sube un PDF nuevo. El vigente anterior pasa al historial (y lo más viejo se borra).
+  async subirDocumento(cuentaId, clienteId, tipo, nombre, buf) {
+    const id = uid(), cuando = ahora(), partes = Math.ceil(buf.length / PARTE_PDF);
+    await data.enTransaccion(async () => {
+      await data.run('UPDATE documentos SET vigente = 0 WHERE cuenta_id = ? AND tipo = ? AND cliente_id IS ? AND vigente = 1',
+        [cuentaId, tipo, clienteId || null]);
+      await data.run(
+        `INSERT INTO documentos (id, cuenta_id, cliente_id, tipo, nombre, tamano, nota, vigente, subido, publicado, partes)
+         VALUES (?,?,?,?,?,?,NULL,1,?,?,?)`, [id, cuentaId, clienteId || null, tipo, nombre, buf.length, cuando, cuando, partes]);
+      for (let n = 0; n < partes; n++)
+        await data.run('INSERT INTO documento_partes (documento_id, cuenta_id, n, datos) VALUES (?,?,?,?)',
+          [id, cuentaId, n, new Uint8Array(buf.subarray(n * PARTE_PDF, (n + 1) * PARTE_PDF))]);
+      const viejos = await data.q(
+        `SELECT id FROM documentos WHERE cuenta_id = ? AND tipo = ? AND cliente_id IS ? AND vigente = 0
+          ORDER BY subido DESC LIMIT -1 OFFSET ?`, [cuentaId, tipo, clienteId || null, HISTORIAL_DOCS]);
+      for (const v of viejos) await data.borrarDocumento(cuentaId, v.id);
+    });
+    return data.documento(cuentaId, id);
+  },
+
+  async borrarDocumento(cuentaId, id) {
+    await data.run('DELETE FROM documento_partes WHERE documento_id = ? AND cuenta_id = ?', [id, cuentaId]);
+    await data.run('DELETE FROM documento_vistas WHERE documento_id = ? AND cuenta_id = ?', [id, cuentaId]);
+    await data.run('DELETE FROM documentos WHERE id = ? AND cuenta_id = ?', [id, cuentaId]);
+  },
+
+  // Vuelve a poner como vigente una versión del historial.
+  async restaurarDocumento(cuentaId, d) {
+    await data.enTransaccion(async () => {
+      await data.run('UPDATE documentos SET vigente = 0 WHERE cuenta_id = ? AND tipo = ? AND cliente_id IS ? AND vigente = 1',
+        [cuentaId, d.tipo, d.cliente_id || null]);
+      await data.run('UPDATE documentos SET vigente = 1, publicado = ? WHERE id = ? AND cuenta_id = ?', [ahora(), d.id, cuentaId]);
+    });
+  },
+
+  async archivoDocumento(d) {
+    const partes = await data.q('SELECT datos FROM documento_partes WHERE documento_id = ? AND cuenta_id = ? ORDER BY n',
+      [d.id, d.cuenta_id]);
+    return Buffer.concat(partes.map(p => Buffer.from(p.datos)));
+  },
+
+  async marcarVisto(d, clienteId) {
+    const t = ahora();
+    await data.run(`INSERT INTO documento_vistas (documento_id, cuenta_id, cliente_id, primera, ultima) VALUES (?,?,?,?,?)
+                    ON CONFLICT(documento_id, cliente_id) DO UPDATE SET ultima = excluded.ultima`,
+      [d.id, d.cuenta_id, clienteId, t, t]);
+  },
+
+  // Los documentos que ve un alumno: su plan y su guía (la propia o la general).
+  async documentosDelAlumno(c) {
+    const r = {};
+    for (const tipo of TIPOS_DOC) {
+      let d = await data.documentoVigente(c.cuenta_id, c.id, tipo);
+      if (!d && tipo === 'guia') d = await data.documentoVigente(c.cuenta_id, null, 'guia');
+      if (!d) { r[tipo] = null; continue; }
+      const v = await data.vista(d.id, c.id);
+      r[tipo] = Object.assign(datosDoc(d), { visto: v ? v.primera : null, nuevo: !v || v.ultima < d.publicado });
+    }
+    return r;
+  }
+});
 
 /* ------------------------------------------------------------------
    SEGURIDAD DE CUENTAS
@@ -2299,7 +2972,12 @@ app.delete('/api/ejercicios/:id', auth, ruta(async (req, res) => {
 /* ------------------------------------------------------------------
    ALUMNOS
 ------------------------------------------------------------------- */
-app.get('/api/clientes', auth, ruta(async (req, res) => res.json(await data.clientes(req.cuentaId))));
+// Cada alumno viene con su último pesaje y el estado de su cuestionario, para la lista.
+app.get('/api/clientes', auth, ruta(async (req, res) => {
+  const lista = await data.clientes(req.cuentaId);
+  const ind = await data.indicadoresAlumnos(req.cuentaId);
+  res.json(lista.map(c => Object.assign(c, ind[c.id] || {})));
+}));
 
 // Revisa nombre, fecha, peso y altura. Devuelve un mensaje si algo no sirve.
 function revisarAlumno(b) {
@@ -2322,7 +3000,10 @@ app.post('/api/clientes', auth, ruta(async (req, res) => {
   if (mal) return res.status(400).json({ error: mal });
   const tope = await topeAlcanzado(req.cuenta, 'alumnos');
   if (tope) return res.status(402).json({ error: tope, tope: 'alumnos' });
-  res.json(await data.crearCliente(req.cuentaId, req.body));
+  const nuevo = await data.crearCliente(req.cuentaId, req.body);
+  // Al alumno nuevo le llega el cuestionario obligatorio. Se puede pedir que no (cuestionario: false).
+  if ((req.body || {}).cuestionario !== false) await data.asignarCuestionario(req.cuentaId, nuevo.id, true);
+  res.json(nuevo);
 }));
 
 app.get('/api/clientes/:id', auth, ruta(async (req, res) => {
@@ -2334,6 +3015,8 @@ app.get('/api/clientes/:id', auth, ruta(async (req, res) => {
   c.asistencia = await data.resumenAsistencia(req.cuentaId, c.id, c.inicio);
   c.indicacion = await data.indicacionActiva(req.cuentaId, c.id) || null;
   c.sesiones = await data.sesionesDe(req.cuentaId, c.id);
+  const q = await data.cuestionarioDe(req.cuentaId, c.id);
+  c.cuestionario = q ? { estado: q.estado, nuevo: !q.visto_pt, obligatorio: q.obligatorio } : { estado: 'no_enviado' };
   res.json(c);
 }));
 
@@ -2851,7 +3534,8 @@ app.delete('/api/admin/cuentas/:id', auth, soloAdmin, ruta(async (req, res) => {
   for (const t of ['seguimiento', 'series_log', 'rutina_items', 'rutina_dias', 'rutinas',
                    'plantilla_items', 'plantilla_dias', 'plantillas', 'turnos', 'clientes',
                    'ejercicios', 'grupos', 'mensajes', 'asistencias', 'observaciones', 'indicaciones',
-                   'pagos', 'recuperaciones', 'sesiones'])
+                   'pagos', 'recuperaciones', 'sesiones', 'notas_semana', 'cuestionario_base', 'cuestionarios',
+                   'cuestionario_envios', 'documento_partes', 'documento_vistas', 'documentos'])
     await data.run(`DELETE FROM ${t} WHERE cuenta_id = ?`, [id]);
   await data.run('DELETE FROM cuentas WHERE id = ?', [id]);
   res.json({ ok: true });
@@ -2977,7 +3661,7 @@ app.get('/api/exportar', auth, ruta(async (req, res) => {
        LEFT JOIN rutina_dias d ON d.id = s.dia_id
       WHERE s.cuenta_id = ? ORDER BY s.fecha DESC, c.nombre, s.numero LIMIT 20000`, [id]);
   const seguimiento = await data.q(
-    `SELECT c.nombre AS alumno, g.fecha, g.semana, g.peso, g.nota
+    `SELECT c.nombre AS alumno, g.fecha, g.semana, g.peso, g.cintura, g.cuello, g.nota
        FROM seguimiento g JOIN clientes c ON c.id = g.cliente_id
       WHERE g.cuenta_id = ? ORDER BY g.fecha DESC`, [id]);
   const pagos = await data.q(
@@ -3081,6 +3765,286 @@ app.delete('/api/marca/logo', auth, ruta(async (req, res) => {
 
 app.get('/api/marca/logo', auth, ruta(async (req, res) => enviarLogo(res, req.cuentaId)));
 
+/* ------------------------------------------------------------------
+   SEMANA POR SEMANA (entrenador): lo que anotó el alumno en una semana
+   de su rutina y una nota por ejercicio, aunque la semana no haya llegado.
+------------------------------------------------------------------- */
+async function alumnoDeLaCuenta(req, res) {
+  const c = await data.cliente(req.cuentaId, req.params.id);
+  if (!c || !c.activo) { res.status(404).json({ error: 'No encontramos ese alumno.' }); return null; }
+  return c;
+}
+
+app.get('/api/clientes/:id/semana', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const pedida = req.query.semana ? numeroEn(req.query.semana, 1, 52) : null;
+  const r = await data.semanaDeRutina(req.cuentaId, c, req.query.rutina ? String(req.query.rutina) : null,
+    pedida === null ? null : Math.floor(pedida));
+  if (!r) return res.status(404).json({ error: 'Este alumno todavía no tiene rutina.' });
+  res.json(r);
+}));
+
+app.put('/api/items/:id/nota-semana', auth, ruta(async (req, res) => {
+  const { semana, texto } = req.body || {};
+  const s = numeroEn(semana, 1, 52);
+  if (s === null || !Number.isInteger(s)) return res.status(400).json({ error: 'Esa semana no es válida.' });
+  if (String(texto || '').length > 500) return res.status(400).json({ error: 'La nota puede tener hasta 500 caracteres.' });
+  const r = await data.guardarNotaSemana(req.cuentaId, req.params.id, s, texto);
+  if (!r) return res.status(404).json({ error: 'No encontramos ese ejercicio.' });
+  res.json(r);
+}));
+
+/* ---------- registro corporal (solo lectura para el entrenador) ---------- */
+app.get('/api/clientes/:id/registro', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  res.json({ registros: await data.registroDe(req.cuentaId, c.id), hoy: hoy(), altura: c.altura || null });
+}));
+
+/* ---------- cuestionario: plantilla base ---------- */
+app.get('/api/cuestionario-base', auth, ruta(async (req, res) => res.json(await data.cuestionarioBase(req.cuentaId))));
+
+app.put('/api/cuestionario-base', auth, ruta(async (req, res) => {
+  const r = revisarCuestionario(req.body);
+  if (r.error) return res.status(400).json({ error: r.error });
+  await data.guardarCuestionarioBase(req.cuentaId, r);
+  res.json(await data.cuestionarioBase(req.cuentaId));
+}));
+
+// Volver a la plantilla precargada.
+app.delete('/api/cuestionario-base', auth, ruta(async (req, res) => {
+  await data.restaurarCuestionarioBase(req.cuentaId);
+  res.json(await data.cuestionarioBase(req.cuentaId));
+}));
+
+// Pasa la base a los alumnos que todavía no empezaron a responder.
+app.post('/api/cuestionario-base/aplicar', auth, ruta(async (req, res) => {
+  const base = await data.cuestionarioBase(req.cuentaId);
+  const sinEmpezar = await data.q(
+    `SELECT q.id FROM cuestionarios q JOIN clientes c ON c.id = q.cliente_id AND c.cuenta_id = q.cuenta_id
+      WHERE q.cuenta_id = ? AND q.estado = 'pendiente' AND q.borrador IS NULL AND c.activo = 1`, [req.cuentaId]);
+  for (const q of sinEmpezar)
+    await data.run('UPDATE cuestionarios SET secciones = ?, preguntas = ? WHERE id = ? AND cuenta_id = ?',
+      [JSON.stringify(base.secciones), JSON.stringify(base.preguntas), q.id, req.cuentaId]);
+  res.json({ ok: true, alumnos: sinEmpezar.length });
+}));
+
+/* ---------- cuestionario de cada alumno ---------- */
+app.get('/api/clientes/:id/cuestionario', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const q = await data.cuestionarioDe(req.cuentaId, c.id);
+  const ultimo = await data.envio(req.cuentaId, c.id);
+  // El entrenador lo abrió: se va la marca "Nuevo" de la lista.
+  if (q && !q.visto_pt) await data.run('UPDATE cuestionarios SET visto_pt = 1 WHERE id = ?', [q.id]);
+  const base = q || await data.cuestionarioBase(req.cuentaId);
+  res.json({
+    estado: q ? q.estado : 'no_enviado', obligatorio: q ? q.obligatorio : false, version: q ? q.version : 0,
+    secciones: base.secciones, preguntas: base.preguntas,
+    pendientes: q ? q.pendientes : null, alcance: q ? q.alcance : null,
+    asignado: q ? q.asignado : null, empezado: q ? q.empezado : null, completado: q ? q.completado : null,
+    pedido: q ? q.pedido : null, con_borrador: !!(q && q.borrador && Object.keys(q.borrador).length),
+    cambiadas: q && ultimo ? preguntasCambiadas(q, ultimo.respuestas) : [],
+    ultimo, envios: await data.enviosDe(req.cuentaId, c.id)
+  });
+}));
+
+app.get('/api/clientes/:id/cuestionario/envios/:envio', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const e = await data.envio(req.cuentaId, c.id, req.params.envio);
+  if (!e) return res.status(404).json({ error: 'No encontramos ese envío.' });
+  res.json(e);
+}));
+
+// Editar las preguntas de este alumno. No toca la base ni a otros alumnos.
+app.put('/api/clientes/:id/cuestionario', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const q = await data.cuestionarioDe(req.cuentaId, c.id);
+  if (!q) return res.status(404).json({ error: 'Primero mandale el cuestionario.' });
+  const r = revisarCuestionario(req.body);
+  if (r.error) return res.status(400).json({ error: r.error });
+  await data.run('UPDATE cuestionarios SET secciones = ?, preguntas = ? WHERE id = ?',
+    [JSON.stringify(r.secciones), JSON.stringify(r.preguntas), q.id]);
+  const ultimo = await data.envio(req.cuentaId, c.id);
+  res.json({ ok: true, cambiadas: ultimo ? preguntasCambiadas(r, ultimo.respuestas).length : 0 });
+}));
+
+// Volver a la plantilla base (las respuestas anteriores quedan en el historial).
+app.post('/api/clientes/:id/cuestionario/restaurar', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const q = await data.cuestionarioDe(req.cuentaId, c.id);
+  if (!q) return res.status(404).json({ error: 'Primero mandale el cuestionario.' });
+  const base = await data.cuestionarioBase(req.cuentaId);
+  await data.run('UPDATE cuestionarios SET secciones = ?, preguntas = ? WHERE id = ?',
+    [JSON.stringify(base.secciones), JSON.stringify(base.preguntas), q.id]);
+  const ultimo = await data.envio(req.cuentaId, c.id);
+  res.json({ ok: true, cambiadas: ultimo ? preguntasCambiadas(base, ultimo.respuestas).length : 0 });
+}));
+
+// Mandárselo a uno (obligatorio u opcional). Si ya lo tiene sin terminar, cambia si es obligatorio.
+app.post('/api/clientes/:id/cuestionario/enviar', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const r = await data.asignarCuestionario(req.cuentaId, c.id, (req.body || {}).obligatorio !== false);
+  if (r.ya && r.estado === 'completado')
+    return res.status(409).json({ error: 'Ya lo respondió. Si querés que lo vuelva a ver, pedile una actualización.' });
+  res.json({ ok: true, estado: r.estado });
+}));
+
+// Mandárselo a varios de una.
+app.post('/api/cuestionarios/enviar', auth, ruta(async (req, res) => {
+  const ids = Array.isArray((req.body || {}).ids) ? req.body.ids.slice(0, 300) : [];
+  if (!ids.length) return res.status(400).json({ error: 'Elegí al menos un alumno.' });
+  let enviados = 0;
+  for (const id of ids) {
+    const c = await data.cliente(req.cuentaId, String(id));
+    if (!c || !c.activo) continue;
+    const r = await data.asignarCuestionario(req.cuentaId, c.id, req.body.obligatorio !== false);
+    if (!r.ya) enviados++;
+  }
+  res.json({ ok: true, enviados });
+}));
+
+// Pedirle que responda lo nuevo o modificado ("nuevas") o que revise todo ("todo").
+app.post('/api/clientes/:id/cuestionario/actualizacion', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const q = await data.cuestionarioDe(req.cuentaId, c.id);
+  const ultimo = await data.envio(req.cuentaId, c.id);
+  if (!q || !ultimo) return res.status(409).json({ error: 'Todavía no respondió el cuestionario.' });
+  const alcance = (req.body || {}).alcance === 'todo' ? 'todo' : 'nuevas';
+  const cambiadas = preguntasCambiadas(q, ultimo.respuestas);
+  if (alcance === 'nuevas' && !cambiadas.length)
+    return res.status(400).json({ error: 'No hay preguntas nuevas ni modificadas. Si querés, pedile que lo revise completo.' });
+  // Lo que ya había contestado aparece cargado.
+  const previas = {};
+  for (const x of ultimo.respuestas) if (x.valor != null && q.preguntas.some(p => p.key === x.key)) previas[x.key] = x.valor;
+  await data.run(`UPDATE cuestionarios SET estado = 'actualizacion', alcance = ?, pendientes = ?, borrador = ?, paso = NULL,
+                    pedido = ?, obligatorio = ? WHERE id = ?`,
+    [alcance, alcance === 'nuevas' ? JSON.stringify(cambiadas) : null, JSON.stringify(limpiarBorrador(q.preguntas, previas)),
+     ahora(), (req.body || {}).obligatorio ? 1 : 0, q.id]);
+  res.json({ ok: true, alcance, preguntas: alcance === 'nuevas' ? cambiadas.length : q.preguntas.length });
+}));
+
+// Cancelar un pedido de actualización.
+app.delete('/api/clientes/:id/cuestionario/actualizacion', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const q = await data.cuestionarioDe(req.cuentaId, c.id);
+  if (!q || q.estado !== 'actualizacion') return res.status(409).json({ error: 'No hay ningún pedido de actualización.' });
+  await data.run(`UPDATE cuestionarios SET estado = 'completado', alcance = NULL, pendientes = NULL, borrador = NULL,
+                    paso = NULL, pedido = NULL WHERE id = ?`, [q.id]);
+  res.json({ ok: true });
+}));
+
+// Sacarle el cuestionario si todavía no lo respondió nunca (vuelve a "No enviado").
+app.delete('/api/clientes/:id/cuestionario', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const q = await data.cuestionarioDe(req.cuentaId, c.id);
+  if (!q) return res.json({ ok: true });
+  if (q.version > 0) return res.status(409).json({ error: 'Ya lo respondió: sus respuestas quedan guardadas.' });
+  await data.run('DELETE FROM cuestionarios WHERE id = ? AND cuenta_id = ?', [q.id, req.cuentaId]);
+  res.json({ ok: true });
+}));
+
+/* ---------- documentos (PDF) ---------- */
+// El archivo llega tal cual en el cuerpo del pedido (no en JSON), con el nombre en X-Nombre.
+const subidaPDF = express.raw({ type: () => true, limit: PDF_MAX + 64 * 1024 });
+const MAL_PDF = 'Solo se pueden subir archivos PDF de hasta 15 MB.';
+function recibirPDF(req, res) {
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || !buf.length) { res.status(400).json({ error: 'No llegó ningún archivo.' }); return null; }
+  if (buf.length > PDF_MAX) { res.status(413).json({ error: MAL_PDF }); return null; }
+  // Se mira el contenido, no la extensión: un .docx renombrado a .pdf no pasa.
+  if (!esPDF(buf)) { res.status(400).json({ error: 'Ese archivo no es un PDF. ' + MAL_PDF }); return null; }
+  let nombre = '';
+  try { nombre = decodeURIComponent(req.get('X-Nombre') || ''); } catch { /* nombre raro: se usa uno genérico */ }
+  return { buf, nombre: nombrePDF(nombre) };
+}
+
+function enviarPDF(res, d, buf, descargar) {
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Length': buf.length,
+    'Content-Disposition': (descargar ? 'attachment' : 'inline') + "; filename*=UTF-8''" + encodeURIComponent(d.nombre),
+    'Cache-Control': 'private, no-store',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+  });
+  res.end(buf);
+}
+
+app.post('/api/clientes/:id/documentos/:tipo', auth, subidaPDF, ruta(async (req, res) => {
+  if (!TIPOS_DOC.includes(req.params.tipo)) return res.status(404).json({ error: 'Ese tipo de documento no existe.' });
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const f = recibirPDF(req, res);
+  if (!f) return;
+  res.json(datosDoc(await data.subirDocumento(req.cuentaId, c.id, req.params.tipo, f.nombre, f.buf)));
+}));
+
+// Guía "Cómo empezar" general: la ven todos los alumnos que no tienen una propia.
+app.post('/api/documentos/guia', auth, subidaPDF, ruta(async (req, res) => {
+  const f = recibirPDF(req, res);
+  if (!f) return;
+  res.json(datosDoc(await data.subirDocumento(req.cuentaId, null, 'guia', f.nombre, f.buf)));
+}));
+
+app.get('/api/documentos/guia', auth, ruta(async (req, res) => {
+  const d = await data.documentoVigente(req.cuentaId, null, 'guia');
+  const vistas = d ? Number((await data.q(
+    `SELECT COUNT(*) AS n FROM documento_vistas v JOIN clientes c ON c.id = v.cliente_id AND c.activo = 1
+      WHERE v.documento_id = ? AND v.cuenta_id = ?`, [d.id, req.cuentaId]))[0].n) : 0;
+  res.json({ vigente: d ? Object.assign(datosDoc(d), { vistas }) : null,
+             historial: (await data.historialDocs(req.cuentaId, null, 'guia')).map(datosDoc) });
+}));
+
+app.get('/api/clientes/:id/documentos', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const conVista = async d => d ? Object.assign(datosDoc(d), { visto: await data.vista(d.id, c.id) }) : null;
+  res.json({
+    nutricion: { vigente: await conVista(await data.documentoVigente(req.cuentaId, c.id, 'nutricion')),
+                 historial: (await data.historialDocs(req.cuentaId, c.id, 'nutricion')).map(datosDoc) },
+    guia: { propia: await conVista(await data.documentoVigente(req.cuentaId, c.id, 'guia')),
+            general: await conVista(await data.documentoVigente(req.cuentaId, null, 'guia')),
+            historial: (await data.historialDocs(req.cuentaId, c.id, 'guia')).map(datosDoc) }
+  });
+}));
+
+app.patch('/api/documentos/:id', auth, ruta(async (req, res) => {
+  const d = await data.documento(req.cuentaId, req.params.id);
+  if (!d) return res.status(404).json({ error: 'No encontramos ese documento.' });
+  const nota = sinControl((req.body || {}).nota);
+  if (nota.length > 500) return res.status(400).json({ error: 'La nota puede tener hasta 500 caracteres.' });
+  await data.run('UPDATE documentos SET nota = ? WHERE id = ? AND cuenta_id = ?', [nota || null, d.id, req.cuentaId]);
+  res.json({ ok: true, nota: nota || null });
+}));
+
+app.post('/api/documentos/:id/restaurar', auth, ruta(async (req, res) => {
+  const d = await data.documento(req.cuentaId, req.params.id);
+  if (!d) return res.status(404).json({ error: 'No encontramos ese documento.' });
+  await data.restaurarDocumento(req.cuentaId, d);
+  res.json({ ok: true });
+}));
+
+app.delete('/api/documentos/:id', auth, ruta(async (req, res) => {
+  const d = await data.documento(req.cuentaId, req.params.id);
+  if (!d) return res.status(404).json({ error: 'No encontramos ese documento.' });
+  await data.borrarDocumento(req.cuentaId, d.id);
+  res.json({ ok: true });
+}));
+
+app.get('/api/documentos/:id/archivo', auth, ruta(async (req, res) => {
+  const d = await data.documento(req.cuentaId, req.params.id);
+  if (!d) return res.status(404).json({ error: 'No encontramos ese documento.' });
+  enviarPDF(res, d, await data.archivoDocumento(d), req.query.descargar === '1');
+}));
+
 // Busca al alumno por su link. Los links inválidos se cuentan por IP: probar
 // códigos al azar hasta dar con uno queda frenado enseguida.
 async function alumnoDelLink(req, res) {
@@ -3112,6 +4076,10 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
   const semana = pedida === null ? enCurso : pedida;
   const indicacion = await data.indicacionActiva(c.cuenta_id, c.id);
   const seguimiento = await data.seguimientoDe(c.cuenta_id, c.id);
+  const rutina = rutinas[0] ? await data.rutinaCompleta(c.cuenta_id, rutinas[0].id) : null;
+  const q = await data.cuestionarioDe(c.cuenta_id, c.id);
+  const hoyCorporal = (await data.q('SELECT peso, cintura, cuello FROM seguimiento WHERE cliente_id = ? AND fecha = ?',
+    [c.id, hoy()]))[0] || null;
   res.json({
     nombre: c.nombre,
     inicio: c.inicio,
@@ -3128,15 +4096,124 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
       const tiene = cta && (cta.marca_nombre || cta.marca_color || cta.marca_logo_tipo);
       return marcaVisible(cta) && tiene ? datosMarca(cta) : null;
     })(),
-    rutina: rutinas[0] ? await data.rutinaCompleta(c.cuenta_id, rutinas[0].id) : null,
+    rutina,
     // La planilla arranca limpia cada semana, pero lo anterior queda en el historial.
     series: await data.seriesDeLaSemana(c.cuenta_id, c.id, semana, c.inicio),
     observaciones: await data.observacionesDeLaSemana(c.cuenta_id, c.id, semana, c.inicio),
     sesiones: await data.sesionesDeLaSemana(c.cuenta_id, c.id, semana, c.inicio),
+    // Las notas que le dejó el profe para esta semana, debajo de cada ejercicio.
+    notas: rutina ? await data.notasDeLaSemana(c.cuenta_id, c.id, rutina.id, semana, esFecha(c.inicio) ? c.inicio : '-') : [],
+    // Lo que hizo la última vez en cada ejercicio, como guía para la semana que está haciendo.
+    ultima_vez: rutina && semana === enCurso
+      ? await data.ultimaVez(c.cuenta_id, c.id, rutina.dias.flatMap(d => d.items), inicioDeSemana(c.inicio, semana)) : {},
     indicacion: indicacion || null,
     peso_hoy: (seguimiento.find(x => x.fecha === hoy()) || {}).peso || null,
-    seguimiento
+    registro_hoy: hoyCorporal,
+    hoy: hoy(),
+    seguimiento,
+    cuestionario: q ? { estado: q.estado, obligatorio: q.obligatorio, alcance: q.alcance } : { estado: 'no_enviado' },
+    documentos: await data.documentosDelAlumno(c)
   });
+}));
+
+/* ---------- registro corporal del alumno ---------- */
+const fechaRegistro = f => esFecha(f) && f <= hoy() && f >= '2000-01-01';
+
+app.get('/api/alumno/:token/registro', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  res.json({ registros: await data.registroDe(c.cuenta_id, c.id), hoy: hoy() });
+}));
+
+// Carga o corrige el registro de un día (hoy o uno anterior, nunca futuro).
+app.put('/api/alumno/:token/registro/:fecha', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  if (!limitar('seg:' + req.params.token, 120, 60))
+    return res.status(429).json({ error: 'Guardaste muchos registros seguidos. Esperá un momento.' });
+  if (!fechaRegistro(req.params.fecha))
+    return res.status(400).json({ error: 'Elegí un día de hoy para atrás: no se pueden cargar días que no pasaron.' });
+  const r = revisarRegistro(req.body);
+  if (r.error) return res.status(400).json({ error: r.error });
+  await data.guardarRegistro(c, req.params.fecha, r.valores);
+  res.json({ ok: true, registros: await data.registroDe(c.cuenta_id, c.id) });
+}));
+
+app.delete('/api/alumno/:token/registro/:fecha', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  if (!esFecha(req.params.fecha)) return res.status(400).json({ error: 'Esa fecha no es válida.' });
+  await data.borrarRegistro(c, req.params.fecha);
+  res.json({ ok: true, registros: await data.registroDe(c.cuenta_id, c.id) });
+}));
+
+/* ---------- cuestionario del alumno ---------- */
+app.get('/api/alumno/:token/cuestionario', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  const q = await data.cuestionarioDe(c.cuenta_id, c.id);
+  const ultimo = await data.envio(c.cuenta_id, c.id);
+  if (!q) return res.json({ estado: 'no_enviado', ultimo });
+  res.json({ estado: q.estado, obligatorio: q.obligatorio, secciones: q.secciones, preguntas: q.preguntas,
+             borrador: q.borrador || {}, paso: q.paso, pendientes: q.pendientes, alcance: q.alcance,
+             completado: q.completado, ultimo });
+}));
+
+// Se guarda solo mientras responde: al salir de cada campo y cada pocos segundos.
+app.put('/api/alumno/:token/cuestionario/borrador', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  if (!limitar('cuest:' + req.params.token, 900, 60))
+    return res.status(429).json({ error: 'Guardaste muchas veces seguidas. Esperá un momento.' });
+  const q = await data.cuestionarioDe(c.cuenta_id, c.id);
+  if (!q || q.estado === 'completado') return res.status(409).json({ error: 'No tenés un cuestionario para responder.' });
+  const { respuestas, paso } = req.body || {};
+  const p = numeroEn(paso, 0, 30);
+  const estado = await data.guardarBorrador(c, q, respuestas, p === null ? null : Math.floor(p));
+  res.json({ ok: true, estado });
+}));
+
+app.post('/api/alumno/:token/cuestionario/enviar', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  if (!limitar('cuest:' + req.params.token, 900, 60))
+    return res.status(429).json({ error: 'Probaste muchas veces seguidas. Esperá un momento.' });
+  const q = await data.cuestionarioDe(c.cuenta_id, c.id);
+  if (!q || q.estado === 'completado') return res.status(409).json({ error: 'No tenés un cuestionario para responder.' });
+  const { respuestas, errores } = revisarRespuestas(q, (req.body || {}).respuestas);
+  if (Object.keys(errores).length)
+    return res.status(400).json({ error: 'Revisá las respuestas marcadas en rojo.', errores });
+  const r = await data.enviarCuestionario(c, q, respuestas);
+  res.json({ ok: true, version: r.version });
+}));
+
+/* ---------- documentos del alumno ---------- */
+// Solo los propios: el plan y la guía vigentes de este alumno, o la guía general de su profe.
+async function documentoDelAlumno(req, res, c) {
+  const d = (await data.q('SELECT * FROM documentos WHERE id = ?', [String(req.params.id)]))[0];
+  if (!d) { res.status(404).json({ error: 'Este documento ya no está disponible.' }); return null; }
+  const suyo = d.cuenta_id === c.cuenta_id && d.vigente &&
+    (d.cliente_id === c.id || (d.cliente_id == null && d.tipo === 'guia' &&
+      !(await data.documentoVigente(c.cuenta_id, c.id, 'guia'))));
+  if (!suyo) { res.status(403).json({ error: 'No tenés acceso a este documento.' }); return null; }
+  return d;
+}
+
+app.get('/api/alumno/:token/documentos/:id/archivo', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  const d = await documentoDelAlumno(req, res, c);
+  if (!d) return;
+  enviarPDF(res, d, await data.archivoDocumento(d), req.query.descargar === '1');
+}));
+
+app.post('/api/alumno/:token/documentos/:id/visto', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  const d = await documentoDelAlumno(req, res, c);
+  if (!d) return;
+  await data.marcarVisto(d, c.id);
+  res.json({ ok: true });
 }));
 
 app.get('/api/alumno/:token/logo', ruta(async (req, res) => {
@@ -3288,6 +4365,11 @@ app.get('/r/:token', (req, res) => {
 });
 
 app.use((err, req, res, next) => {
+  // Archivo o pedido más grande de lo permitido: se avisa claro en vez de un error genérico.
+  if (err && err.type === 'entity.too.large')
+    return res.status(413).json({ error: req.path.includes('documentos') ? MAL_PDF : 'El pedido es demasiado grande.' });
+  if (err && err.type === 'entity.parse.failed')
+    return res.status(400).json({ error: 'El pedido llegó mal armado. Recargá la página y probá de nuevo.' });
   console.error('Error en', req.method, req.path, '->', err.message);
   res.status(500).json({ error: 'Se nos complicó del lado del servidor. Probá de nuevo en un momento.' });
 });
