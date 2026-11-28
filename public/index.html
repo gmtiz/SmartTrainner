@@ -822,6 +822,41 @@
   .tabla-corp td:last-child,.tabla-corp th:last-child{text-align:left}
   .tabla-ancha{overflow-x:auto}
 
+  /* ---------- planificación por semana, RIR, sensaciones y cobro ---------- */
+  .ultima-linea{margin-top:6px;font-size:12.5px;color:var(--gris);display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline}
+  .ultima-linea > span{font-family:var(--tit),sans-serif;font-weight:700;letter-spacing:.04em;font-size:11px;color:var(--acento-texto)}
+  .ultima-linea b{font-family:var(--tit),sans-serif;color:var(--tinta);font-variant-numeric:tabular-nums}
+  .serie select.rir{margin-top:0;flex:0 0 84px;width:84px;padding:9px 4px;font-size:14px}
+  .serie .rir-hecho{font-size:12.5px;font-weight:700;color:var(--acento-texto);background:var(--hoja);border-radius:999px;padding:2px 8px}
+  .ej.movilidad .ej-top{align-items:center}
+  .ej.movilidad .btn{flex:0 0 auto}
+  .plan-sem{display:grid;grid-template-columns:70px 96px 1fr auto;gap:8px;align-items:end;margin-top:10px}
+  .plan-sem label{margin:0;font-size:12.5px}
+  .plan-sem input{margin-top:3px}
+  @media (max-width:560px){ .plan-sem{grid-template-columns:1fr 1fr} .plan-sem .objetivo{grid-column:1 / -1} .plan-sem .btn{grid-column:1 / -1} }
+  .cambia{font-size:11px;font-weight:700;color:var(--acento-texto);display:block;text-align:right}
+  .sensacion-dia{margin-top:12px;border-top:1px dashed var(--borde);padding-top:12px}
+  .sensacion-dia label{margin:0;font-family:var(--tit),sans-serif;font-size:13px;letter-spacing:.04em}
+  .grilla-plan{border-collapse:collapse;font-size:13px;min-width:100%}
+  .grilla-plan th,.grilla-plan td{border:1px solid var(--borde);padding:6px 8px;vertical-align:top;text-align:left}
+  .grilla-plan th{background:var(--globo-fondo);font-size:12px;white-space:nowrap}
+  .grilla-plan th button{background:none;border:0;font:inherit;font-weight:700;color:var(--acento-texto);cursor:pointer;padding:0;text-decoration:underline}
+  .grilla-plan td.ej-nombre{min-width:140px;font-weight:600}
+  .grilla-plan td.celda{min-width:96px}
+  .grilla-plan .presc{font-family:var(--tit),sans-serif;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .grilla-plan .presc.base{color:var(--gris);font-weight:600}
+  .grilla-plan .obj{display:block;font-size:12px;color:var(--acento-texto);margin-top:2px}
+  .grilla-plan th.ahora,.grilla-plan td.ahora{background:var(--suave)}
+  .pago-card{background:var(--suave);border:2px solid var(--acento);border-radius:var(--r);padding:16px;margin-bottom:14px}
+  .pago-card h3{font-size:15.5px;text-transform:uppercase;letter-spacing:.02em;line-height:1.3}
+  .formas-pago{display:grid;gap:10px;margin-top:12px}
+  .formas-pago .forma{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--hoja);border:1px solid var(--borde);border-radius:var(--r-chico);padding:10px 12px}
+  .formas-pago .forma .que{min-width:0}
+  .formas-pago .forma .que span{display:block;font-family:var(--tit),sans-serif;font-size:11.5px;font-weight:700;letter-spacing:.05em;color:var(--gris)}
+  .formas-pago .forma .que b{font-family:var(--tit),sans-serif;font-size:16px;word-break:break-all}
+  .formas-pago .btn{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+  .formas-pago svg{width:16px;height:16px}
+
   @media print{
     .pestanas,.no-imprimir-cuest{display:none !important}
   }
@@ -1104,6 +1139,29 @@ function AvisoInstalar({ titulo, texto, clave }) {
    y bloque de superserie: los ejercicios con la misma letra se hacen seguidos. */
 const reloj = s => Math.floor(s / 60) + ':' + String(Math.max(0, s) % 60).padStart(2, '0');
 const fmtDescanso = s => s == null ? '' : s < 60 ? s + ' s' : (s % 60 ? reloj(s) : s / 60) + ' min';
+/* ---------- intensidad (RIR), sensaciones del día y movilidad ---------- */
+const RIR = [['3-2', 'RIR 3-2'], ['2-1', 'RIR 2-1'], ['1-0', 'RIR 1-0'], ['0-F', 'RIR 0 · Fallo']];
+const textoRir = r => (RIR.find(x => x[0] === r) || [null, ''])[1];
+const rirCorto = r => r === '0-F' ? '0/F' : r;
+const SENSACION = [['bien', 'Completado, sin problemas'], ['costo', 'Completado, pero costó'],
+                   ['vida', 'Completado, dejando la vida']];
+const textoSensacion = s => (SENSACION.find(x => x[0] === s) || [null, ''])[1];
+// Los ejercicios de movilidad no llevan series ni reps: se mira el video y listo.
+const esMovilidad = it => /movilidad/i.test(it.grupo || '') || /^movilidad/i.test(it.ejercicio || '');
+// La última vez en una línea: "80 kg 6-6-6 RIR 2-1".
+function resumenUltima(u) {
+  if (!u || !u.series || !u.series.length) return '';
+  const kgs = [...new Set(u.series.map(s => num(s.kg, 2)))];
+  const base = kgs.length === 1
+    ? kgs[0] + ' kg ' + u.series.map(s => s.reps).join('-')
+    : u.series.map(s => num(s.kg, 2) + '×' + s.reps).join(' · ');
+  const rirs = u.series.map(s => s.rir);
+  const distintos = [...new Set(rirs.filter(Boolean))];
+  if (!distintos.length) return base;
+  return base + ' ' + (distintos.length === 1 && rirs.every(Boolean)
+    ? textoRir(distintos[0]) : 'RIR ' + rirs.map(r => r ? rirCorto(r) : '–').join(' / '));
+}
+
 const DESCANSOS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
 const DESCANSO_SIN_DATO = 90;   // el temporizador del alumno usa esto si el profe no cargó pausa
 
@@ -2753,27 +2811,57 @@ function TarjetaHistorial({ historial, recargar }) {
 /* ---------- semana por semana (entrenador) ----------
    Cada semana de la rutina con lo que anotó el alumno, y una nota por ejercicio
    que el alumno ve en esa semana, aunque todavía no haya llegado. */
-function UltimaVez({ ultima, titulo }) {
-  return (<div className="ultima-vez">
-    {titulo || 'La última vez'} ({diaCorto(ultima.fecha)}):
-    <div className="series-ant">{ultima.series.map((s, i) =>
-      <span key={i}><b>{num(s.kg, 2)}</b> kg × <b>{s.reps}</b></span>)}</div>
+// Lo último que hizo en el ejercicio, en una línea: ÚLTIMA VEZ 80 kg 6-6-6 RIR 2-1.
+function UltimaVez({ ultima }) {
+  return (<div className="ultima-linea">
+    <span>ÚLTIMA VEZ</span><b>{resumenUltima(ultima)}</b><i>{diaCorto(ultima.fecha)}</i>
   </div>);
 }
 
-function EjercicioSemanaPT({ item, series, obs, ultima, nota, semana, etiqueta, alGuardar }) {
+// Un texto del entrenador que se escribe, se guarda y se borra (indicación de la semana o del día).
+function NotaEditable({ texto, titulo, ayuda, guardar, boton }) {
   const [editando, setEditando] = useState(false);
-  const [texto, setTexto] = useState(nota);
+  const [v, setV] = useState(texto || '');
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => { setV(texto || ''); }, [texto]);
+  async function listo(valor) {
+    setGuardando(true);
+    try { await guardar(valor); setEditando(false); } finally { setGuardando(false); }
+  }
+  if (editando) return (<div className="nota-alumno">
+    <label>{titulo}
+      <textarea rows="2" autoFocus maxLength={1000} value={v} onChange={e => setV(e.target.value)} placeholder={ayuda} /></label>
+    <div className="acciones">
+      <button className="btn chico" disabled={guardando} onClick={() => listo(v)}>{guardando ? 'Guardando...' : 'Guardar'}</button>
+      <button className="btn linea chico" onClick={() => { setV(texto || ''); setEditando(false); }}>Cancelar</button>
+    </div></div>);
+  if (texto) return (<div className="nota-profe"><b>{titulo}</b>{texto}
+    <div>
+      <button className="agregar-nota" onClick={() => setEditando(true)}>Editar</button>{' · '}
+      <button className="agregar-nota" disabled={guardando} onClick={() => listo('')}>Borrar</button>
+    </div></div>);
+  return <button className="agregar-nota" onClick={() => setEditando(true)}>{boton}</button>;
+}
+
+// Un ejercicio en la semana que mira el entrenador: lo que anotó el alumno, la última vez
+// y, para esa semana, las series, las reps y el objetivo (ej: "probar 80 kg 3×8").
+function EjercicioSemanaPT({ item, series, obs, ultima, nota, semana, etiqueta, alGuardar }) {
+  const movilidad = esMovilidad(item);
+  const propias = { series: item.cambia_semana && item.series !== item.series_base ? item.series : '',
+                    reps: item.cambia_semana && item.reps !== item.reps_base ? item.reps : '' };
+  const [f, setF] = useState({ ...propias, objetivo: nota });
   const [guardando, setGuardando] = useState(false);
   const { avisar } = usarAviso();
-  useEffect(() => { setTexto(nota); }, [nota]);
+  useEffect(() => { setF({ ...propias, objetivo: nota }); }, [nota, item.series, item.reps]);
+  const cambio = f.objetivo !== nota || f.series !== propias.series || f.reps !== propias.reps;
 
   async function guardar() {
     setGuardando(true);
     try {
-      await api('/items/' + item.id + '/nota-semana', { method: 'PUT', body: { semana, texto } });
-      avisar(texto.trim() ? 'Nota guardada: la ve en su semana ' + semana : 'Nota borrada');
-      setEditando(false); alGuardar();
+      await api('/items/' + item.id + '/semana/' + semana, { method: 'PUT',
+        body: movilidad ? { objetivo: f.objetivo } : { series: f.series, reps: f.reps, objetivo: f.objetivo } });
+      avisar('Semana ' + semana + ' guardada: la ve en su rutina');
+      alGuardar();
     } catch (e) { avisar(e.message, 'mal'); } finally { setGuardando(false); }
   }
 
@@ -2783,37 +2871,111 @@ function EjercicioSemanaPT({ item, series, obs, ultima, nota, semana, etiqueta, 
         {etiqueta && <span className="etiqueta-bloque">{etiqueta}</span>}
         <b>{item.ejercicio}</b>
         {item.nota && <div className="chico">{item.nota}</div>}
-        <Prescripcion item={item} />
+        {!movilidad && <Prescripcion item={item} />}
       </div>
-      <div className="series">{item.series}×{item.reps}</div>
+      {movilidad
+        ? <span className="globo">Movilidad</span>
+        : <div><div className="series">{item.series}×{item.reps}</div>
+            {item.cambia_semana && <span className="cambia">esta semana</span>}</div>}
     </div>
-    {series.length
-      ? <div className="hizo">{series.map(s => <span key={s.id}><i>{s.numero || '·'}</i>{num(s.kg, 2)} kg × {s.reps}</span>)}</div>
-      : <p className="chico" style={{ marginTop: 6 }}>Todavía no anotó nada esta semana.</p>}
-    {ultima && <UltimaVez ultima={ultima} />}
+    {ultima && !movilidad && <UltimaVez ultima={ultima} />}
+    {!movilidad && (series.length
+      ? <div className="hizo">{series.map(s => <span key={s.id}><i>{s.numero || '·'}</i>{num(s.kg, 2)} kg × {s.reps}
+          {s.rir ? ' · ' + rirCorto(s.rir) : ''}</span>)}</div>
+      : <p className="chico" style={{ marginTop: 6 }}>Todavía no anotó nada esta semana.</p>)}
     {obs.map(o => <div className="observacion" key={o.id}><b>Dijo el alumno ({fmt(o.fecha)})</b><p>{o.texto}</p></div>)}
-    {editando
-      ? <div className="nota-alumno">
-          <label>Nota para la semana {semana}
-            <textarea rows="2" autoFocus maxLength={500} value={texto} onChange={e => setTexto(e.target.value)}
-              placeholder="Ej: esta semana subí a 50 kg y bajá las reps a 8" /></label>
-          <div className="acciones">
-            <button className="btn chico" onClick={guardar} disabled={guardando}>{guardando ? 'Guardando...' : 'Guardar nota'}</button>
-            <button className="btn linea chico" onClick={() => { setTexto(nota); setEditando(false); }}>Cancelar</button>
-          </div>
-        </div>
-      : nota
-        ? <div className="nota-profe"><b>Tu nota para la semana {semana}</b>{nota}
-            <div><button className="agregar-nota" onClick={() => setEditando(true)}>Editar nota</button></div></div>
-        : <button className="agregar-nota" onClick={() => setEditando(true)}>+ Dejarle una nota para esta semana</button>}
+    <div className="plan-sem">
+      {!movilidad && <label>Series
+        <input value={f.series} maxLength={10} placeholder={item.series_base || '—'}
+          onChange={e => setF({ ...f, series: e.target.value })} /></label>}
+      {!movilidad && <label>Reps
+        <input value={f.reps} maxLength={15} placeholder={item.reps_base || '—'}
+          onChange={e => setF({ ...f, reps: e.target.value })} /></label>}
+      <label className="objetivo" style={movilidad ? { gridColumn: '1 / 4' } : null}>
+        {movilidad ? 'Indicación' : 'Peso objetivo / indicación'}
+        <input value={f.objetivo} maxLength={500} placeholder={movilidad ? 'Opcional' : 'Ej: probar hacer con 80 kg 3×8!'}
+          onChange={e => setF({ ...f, objetivo: e.target.value })} /></label>
+      <button className="btn chico" disabled={!cambio || guardando} onClick={guardar}>{guardando ? '...' : 'Guardar'}</button>
+    </div>
+  </div>);
+}
+
+// Duración de la rutina: sin definir (sigue el plan mensual) o un programa de N semanas.
+const DURACIONES = [4, 5, 6, 8, 10, 12, 16];
+function DuracionRutina({ rutina, alCambiar }) {
+  const { avisar } = usarAviso();
+  async function cambiar(cambios) {
+    try { await api('/rutinas/' + rutina.id, { method: 'PATCH', body: cambios }); alCambiar(); avisar('Duración guardada'); }
+    catch (e) { avisar(e.message, 'mal'); }
+  }
+  const opciones = DURACIONES.includes(rutina.semanas) || !rutina.semanas ? DURACIONES : [...DURACIONES, rutina.semanas].sort((a, b) => a - b);
+  return (<div className="dos" style={{ marginBottom: 6 }}>
+    <label>Duración de la rutina
+      <select value={rutina.semanas || ''} onChange={e => cambiar({ semanas: e.target.value ? Number(e.target.value) : null })}>
+        <option value="">Sin definir (sigue el plan mensual)</option>
+        {opciones.map(n => <option key={n} value={n}>{n} semanas</option>)}
+      </select></label>
+    {rutina.semanas
+      ? <label>La semana 1 arranca el
+          <input type="date" value={rutina.arranque || ''} onChange={e => e.target.value && cambiar({ arranque: e.target.value })} /></label>
+      : <p className="chico" style={{ alignSelf: 'end', marginBottom: 14 }}>
+          Elegí 4, 6, 12... semanas para planificar todo el programa: las semanas no se cortan cuando renueva el plan.</p>}
+  </div>);
+}
+
+// Todas las semanas de un vistazo: series × reps y el objetivo de cada ejercicio, semana por semana.
+function PlanGeneral({ rutinaId, irASemana }) {
+  const [p, setP] = useState(null);
+  const { avisar } = usarAviso();
+  useEffect(() => { api('/rutinas/' + rutinaId + '/plan').then(setP).catch(e => avisar(e.message, 'mal')); }, [rutinaId, avisar]);
+  if (!p) return <p className="suave">Cargando...</p>;
+  const semanas = Array.from({ length: p.semanas_totales }, (_, i) => i + 1);
+  const planDe = (it, s) => p.plan.find(x => x.item_id === it.id && x.semana === s);
+  const objDe = (it, s) => (p.objetivos.find(x => x.item_id === it.id && x.semana === s) || {}).texto;
+  const indDe = (dia, s) => (p.indicaciones.find(x => x.dia_id === dia && x.semana === s) || {}).texto;
+  const ahora = s => s === p.semana_en_curso ? 'ahora' : '';
+  return (<div>
+    <p className="chico" style={{ marginBottom: 10 }}>En gris, lo que viene de la rutina; en negro, lo que cambiaste para esa semana.
+      Tocá una semana para editarla.</p>
+    <div className="tabla-ancha">
+      <table className="grilla-plan">
+        <thead><tr><th>Ejercicio</th>{semanas.map(s =>
+          <th key={s} className={ahora(s)}><button onClick={() => irASemana(s)}>Sem {s}</button></th>)}</tr></thead>
+        <tbody>
+          {semanas.some(s => indDe('', s)) &&
+            <tr><td className="ej-nombre">Indicación de la semana</td>{semanas.map(s =>
+              <td key={s} className={'celda ' + ahora(s)}><span className="obj">{indDe('', s) || ''}</span></td>)}</tr>}
+          {p.rutina.dias.map((dia, i) => (<React.Fragment key={dia.id}>
+            <tr><th colSpan={semanas.length + 1}>{dia.nombre || 'Día ' + (i + 1)}</th></tr>
+            {semanas.some(s => indDe(dia.id, s)) &&
+              <tr><td className="ej-nombre chico">Indicación del día</td>{semanas.map(s =>
+                <td key={s} className={'celda ' + ahora(s)}><span className="obj">{indDe(dia.id, s) || ''}</span></td>)}</tr>}
+            {dia.items.map(it => (
+              <tr key={it.id}>
+                <td className="ej-nombre">{it.ejercicio}</td>
+                {semanas.map(s => {
+                  const x = planDe(it, s), o = objDe(it, s);
+                  return (<td key={s} className={'celda ' + ahora(s)}>
+                    {esMovilidad(it) ? <span className="presc base">movilidad</span>
+                      : <span className={'presc' + (x ? '' : ' base')}>{(x && x.series) || it.series || '—'}×{(x && x.reps) || it.reps || '—'}</span>}
+                    {o && <span className="obj">{o}</span>}
+                  </td>);
+                })}
+              </tr>))}
+          </React.Fragment>))}
+        </tbody>
+      </table>
+    </div>
   </div>);
 }
 
 function SemanaPorSemana({ cliente }) {
   const [rutinaId, setRutinaId] = useState(null);
   const [semana, setSemana] = useState(null);
+  const [vista, setVista] = useState('semana');   // semana | general
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
+  const { avisar, confirmar } = usarAviso();
 
   const cargar = useCallback(async () => {
     const q = [rutinaId ? 'rutina=' + rutinaId : '', semana ? 'semana=' + semana : ''].filter(Boolean).join('&');
@@ -2828,32 +2990,70 @@ function SemanaPorSemana({ cliente }) {
   const seriesDe = it => d.series.filter(s => s.item_id === it.id).sort((a, b) => (a.numero || 0) - (b.numero || 0));
   const obsDe = it => d.observaciones.filter(o => o.item_id === it.id);
   const sesionDe = dia => d.sesiones.find(s => s.dia_id === dia.id);
+  const indicacionDe = diaId => ((d.indicaciones || []).find(x => x.dia_id === diaId) || {}).texto || '';
   const ir = n => setSemana(Math.max(1, Math.min(d.semanas_totales, n)));
+  const guardarIndicacion = diaId => async texto => {
+    try {
+      await api('/rutinas/' + d.rutina.id + '/indicacion/' + d.semana, { method: 'PUT', body: { dia_id: diaId || null, texto } });
+      avisar(texto.trim() ? 'Indicación guardada: la ve en su semana ' + d.semana : 'Indicación borrada');
+      cargar();
+    } catch (e) { avisar(e.message, 'mal'); throw e; }
+  };
+  async function copiarAnterior() {
+    if (!await confirmar('¿Copiamos la semana ' + (d.semana - 1) + '?',
+      'Las series y reps de la semana ' + (d.semana - 1) + ' pasan a la ' + d.semana + ' (los objetivos no se copian).', 'Sí, copiar', { suave: true })) return;
+    try {
+      await api('/rutinas/' + d.rutina.id + '/plan/copiar', { method: 'POST', body: { de: d.semana - 1, a: d.semana } });
+      avisar('Semana copiada'); cargar();
+    } catch (e) { avisar(e.message, 'mal'); }
+  }
 
   return (<div>
     <p className="suave" style={{ marginBottom: 12 }}>
-      Mirá semana por semana lo que anotó y dejale una nota debajo de cada ejercicio. La ve en su rutina esa semana,
-      aunque todavía no haya llegado.</p>
+      Planificá cada semana: series, reps y el peso objetivo de cada ejercicio, más una indicación para la semana y para
+      cada día. Al lado de cada ejercicio ves lo que hizo la última vez. El alumno lo ve en su rutina esa semana.</p>
     {d.rutinas.length > 1 &&
       <label>Rutina
         <select value={d.rutina.id} onChange={e => { setRutinaId(e.target.value); setSemana(null); }}>
           {d.rutinas.map((r, i) => <option key={r.id} value={r.id}>{r.nombre}{i === 0 ? ' (la actual)' : ' · desde el ' + fmt(r.inicio)}</option>)}
         </select></label>}
+    <DuracionRutina rutina={d.rutina} alCambiar={cargar} />
+    {d.programa && d.programa.terminado &&
+      <div className="recordatorio" style={{ marginBottom: 12 }}><h3>Terminó el programa</h3>
+        <p className="suave">Ya pasaron las {d.programa.semanas} semanas. Podés sumarle semanas o armarle la rutina que sigue.</p></div>}
+
+    <div className="tabs" style={{ marginBottom: 12 }}>
+      <button className={'tab ' + (vista === 'semana' ? 'on' : '')} onClick={() => setVista('semana')}>Semana por semana</button>
+      <button className={'tab ' + (vista === 'general' ? 'on' : '')} onClick={() => setVista('general')}>Vista general</button>
+    </div>
+
+    {vista === 'general'
+      ? <PlanGeneral key={d.rutina.id + '-' + d.rutina.semanas} rutinaId={d.rutina.id}
+          irASemana={s => { setSemana(s); setVista('semana'); window.scrollTo(0, 0); }} />
+      : (<>
     <div className="navsemana">
       <button className="mini" onClick={() => ir(d.semana - 1)} disabled={d.semana <= 1} title="Semana anterior">‹</button>
       <div className="centro-sem">
-        <b>Semana {d.semana}</b>
-        {d.actual && (d.semana === d.semana_en_curso
+        <b>Semana {d.semana}{d.programa ? ' de ' + d.programa.semanas : ''}</b>
+        {d.semana_en_curso != null && (d.semana === d.semana_en_curso
           ? <span className="globo ok">la que está haciendo</span>
           : d.semana < d.semana_en_curso ? <span className="globo">ya pasó</span>
           : <span className="globo aviso">todavía no llegó</span>)}
       </div>
       <button className="mini" onClick={() => ir(d.semana + 1)} disabled={d.semana >= d.semanas_totales} title="Semana siguiente">›</button>
     </div>
-    <div className="row" style={{ marginBottom: 12 }}>
+    <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
       <span className="chico">{d.inicio_semana ? 'Del ' + fmt(d.inicio_semana) + ' al ' + fmt(sumarDiasISO(d.inicio_semana, 6)) : d.rutina.nombre}</span>
-      {d.actual && d.semana !== d.semana_en_curso &&
-        <button className="agregar-nota" onClick={() => setSemana(d.semana_en_curso)}>Ir a la semana en curso</button>}
+      <span>
+        {d.semana > 1 && <button className="agregar-nota" onClick={copiarAnterior}>Copiar la semana anterior</button>}
+        {d.semana_en_curso != null && d.semana !== d.semana_en_curso && d.semana_en_curso <= d.semanas_totales &&
+          <>{d.semana > 1 ? ' · ' : ''}<button className="agregar-nota" onClick={() => setSemana(d.semana_en_curso)}>Ir a la semana en curso</button></>}
+      </span>
+    </div>
+    <div className="card" style={{ padding: '12px 16px' }}>
+      <NotaEditable texto={indicacionDe('')} titulo={'Indicación para la semana ' + d.semana}
+        ayuda="Ej: semana de descarga, bajá un 10% los pesos" boton={'+ Indicación para toda la semana ' + d.semana}
+        guardar={guardarIndicacion('')} />
     </div>
     {!d.rutina.dias.length && <div className="vacio"><p>Esta rutina no tiene días todavía.</p></div>}
     {d.rutina.dias.map((dia, i) => {
@@ -2864,12 +3064,17 @@ function SemanaPorSemana({ cliente }) {
             <h3>{dia.nombre || 'Día ' + (i + 1)}</h3>
             {ses && <span className="globo listo">✓ Terminado el {fmt(ses.fecha)}{ses.esfuerzo ? ' · esfuerzo ' + ses.esfuerzo + '/10' : ''}</span>}
           </div>
+          {ses && ses.sensacion && <p className="chico" style={{ marginTop: 4 }}><b>Sensaciones:</b> {textoSensacion(ses.sensacion)}</p>}
           {ses && ses.nota && <p className="chico" style={{ marginTop: 4 }}>"{ses.nota}"</p>}
+          <NotaEditable key={dia.id + '-' + d.semana} texto={indicacionDe(dia.id)} titulo={'Indicación para este día (semana ' + d.semana + ')'}
+            ayuda="Ej: hoy priorizá la técnica en la sentadilla" boton="+ Indicación para este día"
+            guardar={guardarIndicacion(dia.id)} />
           {!dia.items.length && <p className="chico" style={{ marginTop: 6 }}>Sin ejercicios.</p>}
           {dia.items.map(it => (
             <EjercicioSemanaPT key={it.id + '-' + d.semana} item={it} series={seriesDe(it)} obs={obsDe(it)}
               ultima={d.ultima_vez[it.id]} nota={notaDe(it)} semana={d.semana} etiqueta={etiquetas[it.id]} alGuardar={cargar} />))}
         </div>); })}
+    </>)}
   </div>);
 }
 
@@ -3293,6 +3498,36 @@ function EditorCuestionario({ inicial, titulo, aviso, guardar, cerrar }) {
 }
 
 /* ---------- configuración: cuestionario base y guía general ---------- */
+// Cómo te pagan tus alumnos: lo ven en su app al arrancar (primer pago) y cuando se les vence el plan.
+function CobroConfig() {
+  const [f, setF] = useState(null);
+  const [guardado, setGuardado] = useState(null);
+  const { avisar } = usarAviso();
+  useEffect(() => { api('/cobro').then(x => { const v = { link: x.link || '', alias: x.alias || '' }; setF(v); setGuardado(v); })
+    .catch(e => avisar(e.message, 'mal')); }, [avisar]);
+  if (!f) return null;
+  async function guardar() {
+    try {
+      const x = await api('/cobro', { method: 'PUT', body: f });
+      const v = { link: x.link || '', alias: x.alias || '' };
+      setF(v); setGuardado(v); avisar('Formas de pago guardadas');
+    } catch (e) { avisar(e.message, 'mal'); }
+  }
+  const cambio = f.link !== guardado.link || f.alias !== guardado.alias;
+  return (<div className="card">
+    <h3>Cómo te pagan tus alumnos</h3>
+    <p className="suave" style={{ marginTop: 4 }}>Lo ven en su app: un alumno nuevo que todavía no pagó ve "Concretá tu pago así puedo
+      empezar a diseñar tu entrenamiento", y a los demás les aparece cuando se les está por vencer el plan.</p>
+    <div className="dos" style={{ marginTop: 10 }}>
+      <label>Link de pago (tarjetas y otros)
+        <input value={f.link} maxLength={500} placeholder="https://mpago.li/..." onChange={e => setF({ ...f, link: e.target.value })} /></label>
+      <label>Alias para transferencia
+        <input value={f.alias} maxLength={30} placeholder="tu.alias.mp" onChange={e => setF({ ...f, alias: e.target.value.trim() })} /></label>
+    </div>
+    <button className="btn chico" disabled={!cambio} onClick={guardar}>Guardar</button>
+  </div>);
+}
+
 function Configuracion({ perfil }) {
   const [base, setBase] = useState(null);
   const [guia, setGuia] = useState(null);
@@ -3324,6 +3559,7 @@ function Configuracion({ perfil }) {
 
   return (<div>
     <h2 style={{ marginBottom: 14 }}>Configuración</h2>
+    <CobroConfig />
     <div className="card">
       <h3>Cuestionario base</h3>
       <p className="suave" style={{ marginTop: 4 }}>{cuantos(base.preguntas.length, 'pregunta', 'preguntas')} en {cuantos(base.secciones.length, 'sección', 'secciones')}.
@@ -3519,6 +3755,22 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
     catch (e) { avisar(e.message, 'mal'); }
   }
 
+  // Sacarla: el alumno deja de verla, pero queda en "Ver anteriores".
+  async function quitarIndicacion() {
+    if (!await confirmar('¿Sacamos la indicación?', 'Deja de verla en su rutina. Queda guardada en "Ver anteriores".', 'Sí, sacarla')) return;
+    try { await api('/indicaciones/' + c.indicacion.id + '/quitar', { method: 'POST' }); cargar(); avisar('Indicación sacada'); }
+    catch (e) { avisar(e.message, 'mal'); }
+  }
+
+  // Borrarla del todo, también del historial.
+  async function borrarIndicacion(x) {
+    if (!await confirmar('¿Borramos esta indicación?', 'Se borra también del historial. No se puede deshacer.', 'Sí, borrarla')) return;
+    try {
+      await api('/indicaciones/' + x.id, { method: 'DELETE' });
+      setHistorial(h => (h || []).filter(y => y.id !== x.id)); cargar(); avisar('Indicación borrada');
+    } catch (e) { avisar(e.message, 'mal'); }
+  }
+
   async function imprimir(rutinaId) {
     if (perfil && perfil.limites && !perfil.limites.exportar) {
       setTope('Imprimir la rutina (o guardarla en PDF para mandar por WhatsApp) es del plan completo.');
@@ -3648,11 +3900,16 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
                 : 'Todavía no la leyó'}
               {' · escrita el ' + fmt((c.indicacion.creado || '').slice(0, 10))}
             </p>
-            <button className="btn linea chico" style={{ marginTop: 8 }} onClick={() => setVerIndic(true)}>
-              Ver anteriores</button>
+            <div className="acciones" style={{ marginTop: 8 }}>
+              <button className="btn linea chico" onClick={() => setVerIndic(true)}>Ver anteriores</button>
+              <button className="btn riesgo chico" onClick={quitarIndicacion}>Sacar</button>
+            </div>
           </div>)
-        : <p className="suave" style={{ marginTop: 6 }}>
-            Lo que escribas le aparece al entrar, y queda arriba de su rutina.</p>}
+        : <div>
+            <p className="suave" style={{ marginTop: 6 }}>
+              Lo que escribas le aparece al entrar, y queda arriba de su rutina.</p>
+            <button className="agregar-nota" onClick={() => setVerIndic(true)}>Ver anteriores</button>
+          </div>}
     </div>
 
     {!!c.asistencia && (c.asistencia.presente + c.asistencia.ausente > 0) &&
@@ -3720,12 +3977,13 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
     {!!(c.sesiones || []).length &&
       <div className="card">
         <h3>Entrenamientos terminados</h3>
-        <p className="chico" style={{ marginBottom: 4 }}>Cuando cierra el día, te cuenta cuánto le costó (del 1 al 10).</p>
+        <p className="chico" style={{ marginBottom: 4 }}>Cuando cierra el día, te cuenta cómo le fue y cuánto le costó (del 1 al 10).</p>
         {c.sesiones.slice(0, 8).map(x => (
           <div className="fila-hoy" key={x.id}>
             <div className="quien">
               <b>{x.dia || 'Día de rutina'}</b>
               <span className="chico">{fmt(x.fecha)}{x.duracion ? ' · ' + x.duracion + ' min' : ''}</span>
+              {x.sensacion && <span className="chico" style={{ display: 'block' }}>{textoSensacion(x.sensacion)}</span>}
               {x.nota && <p style={{ marginTop: 2 }}>{x.nota}</p>}
             </div>
             {x.esfuerzo &&
@@ -3745,7 +4003,7 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
               <p className="suave" key={j} style={{ marginTop: 6 }}>
                 <b style={{ color: 'var(--tinta)' }}>{e.nombre}</b>{': '}
                 <span style={{ fontFamily: "'Archivo',sans-serif", fontVariantNumeric: 'tabular-nums' }}>
-                  {e.series.map(x => `${num(x.kg, 2)}×${x.reps}`).join('   ')}</span>
+                  {e.series.map(x => `${num(x.kg, 2)}×${x.reps}${x.rir ? ' (RIR ' + rirCorto(x.rir) + ')' : ''}`).join('   ')}</span>
               </p>))}
           </div>))}
       </div>))}
@@ -3860,10 +4118,14 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
           : historial.map(x => (
             <div className="ej" key={x.id}>
               <p>{x.texto}</p>
-              <p className="chico" style={{ marginTop: 4 }}>
-                {fmt((x.creado || '').slice(0, 10))}
-                {x.leida ? ' · la leyó' : ' · sin leer'}
-              </p>
+              <div className="row" style={{ marginTop: 4 }}>
+                <p className="chico">
+                  {fmt((x.creado || '').slice(0, 10))}
+                  {x.leida ? ' · la leyó' : ' · sin leer'}
+                  {x.quitada ? ' · sacada' : ''}
+                </p>
+                <button className="mini" title="Borrar" aria-label="Borrar esta indicación" onClick={() => borrarIndicacion(x)}>✕</button>
+              </div>
             </div>))}
       </Modal>}
 
@@ -5392,6 +5654,8 @@ function cuantasSeries(series) {
 function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar, antes }) {
   const [kg, setKg] = useState(guardada ? String(guardada.kg) : '');
   const [reps, setReps] = useState(guardada ? String(guardada.reps) : '');
+  // Intensidad: cuántas reps le quedaban en reserva (RIR) o si llegó al fallo.
+  const [rir, setRir] = useState(guardada && guardada.rir ? guardada.rir : '');
   const [editando, setEditando] = useState(false);
   // Mientras viaja al servidor el botón no responde: un segundo toque duplicaba la serie.
   const [guardando, setGuardando] = useState(false);
@@ -5399,13 +5663,14 @@ function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar, antes }) {
   async function guardar() {
     if (guardando) return;
     setGuardando(true);
-    try { await onGuardar(n, kg, reps); } finally { setGuardando(false); }
+    try { await onGuardar(n, kg, reps, rir || null); } finally { setGuardando(false); }
     setEditando(false);
   }
 
   useEffect(() => {
     setKg(guardada ? String(guardada.kg) : '');
     setReps(guardada ? String(guardada.reps) : '');
+    setRir(guardada && guardada.rir ? guardada.rir : '');
   }, [guardada]);
 
   if (guardada && !editando)
@@ -5414,6 +5679,7 @@ function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar, antes }) {
         <span className="n">{n}</span>
         <span className="dato"><b>{guardada.kg}</b> kg</span>
         <span className="dato"><b>{guardada.reps}</b> reps</span>
+        {guardada.rir && <span className="rir-hecho">{textoRir(guardada.rir)}</span>}
         <button className="mini" title="Corregir" onClick={() => setEditando(true)}>✎</button>
       </div>);
 
@@ -5426,6 +5692,10 @@ function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar, antes }) {
         aria-label={'Peso de la serie ' + n + (antes ? '. La última vez: ' + antes.kg + ' kg' : '')} />
       <input type="number" inputMode="numeric" placeholder={objetivo || 'reps'} value={reps}
         onChange={e => setReps(e.target.value)} aria-label={'Repeticiones de la serie ' + n} />
+      <select className="rir" value={rir} onChange={e => setRir(e.target.value)} aria-label={'Intensidad de la serie ' + n}>
+        <option value="">RIR</option>
+        {RIR.map(([v]) => <option key={v} value={v}>{v === '0-F' ? '0 / Fallo' : v}</option>)}
+      </select>
       <button className="btn chico" disabled={!kg || !reps || guardando} onClick={guardar}>
         {guardando ? '...' : 'Guardar'}</button>
       {guardada &&
@@ -5439,6 +5709,21 @@ function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, on
   const [guardandoNota, setGuardandoNota] = useState(false);
 
   useEffect(() => { setNota(observacion || ''); }, [observacion]);
+
+  // Movilidad: sin series ni reps, solo el ejercicio y el video para mirarlo.
+  if (esMovilidad(item)) return (
+    <div className="ej movilidad">
+      <div className="ej-top">
+        <div>
+          <b>{item.ejercicio}</b>
+          {item.nota && <div className="chico">{item.nota}</div>}
+        </div>
+        {item.video_url
+          ? <a className="btn linea chico" href={item.video_url} target="_blank" rel="noopener">Ver</a>
+          : <span className="globo">Movilidad</span>}
+      </div>
+      {notaProfe && <div className="nota-profe"><b>Indicación de tu profe</b>{notaProfe}</div>}
+    </div>);
 
   const pedidas = cuantasSeries(item.series);
   const hechas = series.filter(s => s.item_id === item.id);
@@ -5468,11 +5753,11 @@ function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, on
         <div className="series">{item.series}×{item.reps}</div>
       </div>
 
-      {notaProfe && <div className="nota-profe"><b>Nota de tu profe para esta semana</b>{notaProfe}</div>}
+      {notaProfe && <div className="nota-profe"><b>Peso objetivo / indicación de tu profe</b>{notaProfe}</div>}
 
-      {ultima && !soloLectura
+      {ultima
         ? <UltimaVez ultima={ultima} />
-        : item.peso_sugerido &&
+        : item.peso_sugerido && !soloLectura &&
           <p className="referencia">Arrancá con <b>{item.peso_sugerido} kg</b>, que es lo que venías levantando.</p>}
 
       <div className="planilla">
@@ -5483,6 +5768,7 @@ function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, on
                     <span className="n">{x.numero || 1}</span>
                     <span className="dato"><b>{x.kg}</b> kg</span>
                     <span className="dato"><b>{x.reps}</b> reps</span>
+                    {x.rir && <span className="rir-hecho">{textoRir(x.rir)}</span>}
                   </div>))
               : <p className="chico">Sin registros de esta semana.</p>)
           : filas.map(n => (
@@ -5585,7 +5871,8 @@ function Descanso({ descanso, siguiente, sumar, saltar, terminar }) {
     </div>);
 }
 
-const pedidasDe = it => cuantasSeries(it.series);
+// La movilidad no lleva series: cuenta como hecha.
+const pedidasDe = it => esMovilidad(it) ? 0 : cuantasSeries(it.series);
 const hechasDe = (series, it) => series.filter(s => s.item_id === it.id).length;
 
 function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, terminar, salir, inicial, ultimaDe, notaDe }) {
@@ -5602,9 +5889,9 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
   const completo = lista => items.every(x => hechasDe(lista, x) >= pedidasDe(x));
 
   // Qué viene después de anotar una serie, y cuánto se descansa.
-  async function anotar(item, n, kg, reps) {
+  async function anotar(item, n, kg, reps, rir) {
     prepararSonido();
-    const nuevas = await guardarSerie(item, n, kg, reps);
+    const nuevas = await guardarSerie(item, n, kg, reps, rir);
     if (!nuevas) return;
     const i = items.findIndex(x => x.id === item.id);
     const sig = items[i + 1];
@@ -5616,7 +5903,7 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
       // Otra vuelta si al primero del bloque le quedan series; si no, al que sigue.
       destino = hechasDe(nuevas, items[primero]) < pedidasDe(items[primero]) ? primero : i + 1;
     } else if (hechasDe(nuevas, item) >= pedidasDe(item)) destino = i + 1;
-    if (completo(nuevas)) { setCierre({ esfuerzo: null, nota: '' }); return; }
+    if (completo(nuevas)) { setCierre({ esfuerzo: null, nota: '', sensacion: '' }); return; }
     if (destino >= items.length) destino = items.length - 1;
     // En una superserie el profe suele poner la pausa en uno solo: vale la del último del bloque que la tenga.
     const delBloque = item.bloque ? items.filter(x => x.bloque === item.bloque) : [item];
@@ -5629,7 +5916,7 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
   async function cerrar() {
     const minutos = Math.round((Date.now() - inicial.inicio) / 60000);
     const ok = await terminar({ dia_id: dia.id, esfuerzo: cierre.esfuerzo, nota: cierre.nota,
-      duracion: minutos > 0 && minutos <= 600 ? minutos : null });
+      sensacion: cierre.sensacion || null, duracion: minutos > 0 && minutos <= 600 ? minutos : null });
     if (!ok) return;
     setCierre(null);
     setListo({ series: items.reduce((s, x) => s + hechasDe(series, x), 0), minutos });
@@ -5672,11 +5959,11 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
         <button className="btn linea" disabled={idx === 0} onClick={() => { setDescanso(null); setIdx(idx - 1); }}>‹ Anterior</button>
         {idx < items.length - 1
           ? <button className="btn linea" onClick={() => { setDescanso(null); setIdx(idx + 1); }}>Siguiente ›</button>
-          : <button className="btn" onClick={() => setCierre({ esfuerzo: null, nota: '' })}>Terminé</button>}
+          : <button className="btn" onClick={() => setCierre({ esfuerzo: null, nota: '', sensacion: '' })}>Terminé</button>}
       </div>
       {idx < items.length - 1 &&
         <button className="agregar-nota" style={{ display: 'block', margin: '10px auto 0' }}
-          onClick={() => setCierre({ esfuerzo: null, nota: '' })}>Terminar el entrenamiento</button>}
+          onClick={() => setCierre({ esfuerzo: null, nota: '', sensacion: '' })}>Terminar el entrenamiento</button>}
 
       {descanso &&
         <Descanso descanso={descanso} siguiente={destinoTxt}
@@ -5698,6 +5985,11 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
                 onClick={() => setCierre({ ...cierre, esfuerzo: n })}>{n}</button>))}
           </div>
           <p className="chico" style={{ marginTop: -8, marginBottom: 14 }}>1 = muy fácil · 10 = no podía más</p>
+          <label>Sensaciones del día
+            <select value={cierre.sensacion} onChange={e => setCierre({ ...cierre, sensacion: e.target.value })}>
+              <option value="">Elegí cómo te fue</option>
+              {SENSACION.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+            </select></label>
           <label>¿Algo para contarle?
             <textarea rows="3" maxLength={500} value={cierre.nota} placeholder="Opcional"
               onChange={e => setCierre({ ...cierre, nota: e.target.value })} /></label>
@@ -6038,6 +6330,60 @@ function DocAlumno({ token, doc, tipo, alVer }) {
   </div>);
 }
 
+/* ---------- cómo pagarle al profe ----------
+   Link de pago (tarjetas y otros medios) y alias para transferir, con botón para copiarlo. */
+const IconoCopiar = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>);
+
+function FormasDePago({ cobro }) {
+  const { avisar } = usarAviso();
+  async function copiar() {
+    try { await navigator.clipboard.writeText(cobro.alias); avisar('Alias copiado: ' + cobro.alias); }
+    catch { avisar('No se pudo copiar. El alias es ' + cobro.alias, 'mal'); }
+  }
+  return (<div className="formas-pago">
+    {cobro.link &&
+      <div className="forma">
+        <div className="que"><span>TARJETAS Y OTROS</span><b>Pagá con Mercado Pago</b></div>
+        <a className="btn chico" href={cobro.link} target="_blank" rel="noopener noreferrer">Pagar</a>
+      </div>}
+    {cobro.alias &&
+      <div className="forma">
+        <div className="que"><span>TRANSFERENCIA AL ALIAS</span><b>{cobro.alias}</b></div>
+        <button className="btn linea chico" onClick={copiar}><IconoCopiar />Copiar alias</button>
+      </div>}
+  </div>);
+}
+
+// Primer pago de un alumno nuevo: lo primero que ve, junto con el cuestionario.
+function PrimerPago({ cobro }) {
+  return (<div className="pago-card" role="alert">
+    <h3>Concretá tu pago así puedo empezar a diseñar tu entrenamiento</h3>
+    <FormasDePago cobro={cobro} />
+  </div>);
+}
+
+// Al final de cada día: cómo le fue. Se guarda al elegir.
+function SensacionDia({ dia, ses, guardar }) {
+  const [v, setV] = useState(ses && ses.sensacion ? ses.sensacion : '');
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => { setV(ses && ses.sensacion ? ses.sensacion : ''); }, [ses && ses.sensacion]);
+  async function elegir(x) {
+    setV(x);
+    if (!x) return;
+    setGuardando(true);
+    try { await guardar(dia, x); } finally { setGuardando(false); }
+  }
+  return (<div className="sensacion-dia">
+    <label>SENSACIONES DEL DÍA
+      <select value={v} disabled={guardando} onChange={e => elegir(e.target.value)}>
+        <option value="">Elegí cómo te fue</option>
+        {SENSACION.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+      </select></label>
+  </div>);
+}
+
 function VistaAlumno({ token }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
@@ -6101,10 +6447,10 @@ function VistaAlumno({ token }) {
     return datos;
   }
 
-  async function guardarSerie(item, numero, kg, reps) {
+  async function guardarSerie(item, numero, kg, reps, rir) {
     try {
       const r = await pedir('/series', { method: 'POST',
-        body: JSON.stringify({ item_id: item.id, numero, kg, reps }) });
+        body: JSON.stringify({ item_id: item.id, numero, kg, reps, rir: rir || null }) });
       setD(prev => ({ ...prev, series: r.series }));
       avisar('Serie ' + numero + ' anotada');
       return r.series;
@@ -6118,6 +6464,15 @@ function VistaAlumno({ token }) {
       guardarEntreno(null);
       return true;
     } catch (e) { avisar(e.message, 'mal'); return false; }
+  }
+
+  // Sensaciones del día (sin entrar al modo entrenando): marca el día como terminado.
+  async function guardarSensacion(dia, sensacion) {
+    try {
+      const r = await pedir('/sesion', { method: 'POST', body: JSON.stringify({ dia_id: dia.id, sensacion }) });
+      setD(prev => ({ ...prev, sesiones: r.sesiones }));
+      avisar('¡Listo! Tu profe ya sabe cómo te fue');
+    } catch (e) { avisar(e.message, 'mal'); }
   }
 
   async function borrarSerie(id) {
@@ -6158,6 +6513,10 @@ function VistaAlumno({ token }) {
   const cuest = d.cuestionario || { estado: 'no_enviado' };
   const cuestAbierto = ['pendiente', 'en_progreso', 'actualizacion'].includes(cuest.estado);
   const bloqueado = cuestAbierto && cuest.obligatorio;
+  const cobro = d.cobro;
+  const primerPago = cobro && cobro.primer_pago;
+  // Indicaciones del profe para la semana que mira: la de toda la semana ('') y la de cada día.
+  const indicacionDe = diaId => ((d.indicaciones_semana || []).find(x => x.dia_id === diaId) || {}).texto || '';
   const yaVio = tipo => setD(prev => prev && prev.documentos && prev.documentos[tipo]
     ? { ...prev, documentos: { ...prev.documentos, [tipo]: { ...prev.documentos[tipo], nuevo: false } } } : prev);
 
@@ -6179,6 +6538,7 @@ function VistaAlumno({ token }) {
   if (bloqueado || seccion === 'cuestionario') return (<div>
     {cabecera}
     <div className="wrap angosto">
+      {primerPago && <div style={{ marginTop: 14 }}><PrimerPago cobro={cobro} /></div>}
       <CuestionarioAlumno token={token} obligatorio={bloqueado}
         irAGuia={docs.guia ? () => { cargar(); irA('guia'); } : null}
         alTerminar={() => { cargar(); irA('inicio'); }} salir={bloqueado ? null : () => irA('inicio')} />
@@ -6226,11 +6586,19 @@ function VistaAlumno({ token }) {
       <h3 style={{ marginBottom: 6 }}>Mi cuestionario</h3>
       <MiCuestionario token={token} />
     </div>
+    {cobro &&
+      <div className="card">
+        <h3>Cómo pagar tu plan</h3>
+        {d.vence && <p className="suave" style={{ marginTop: 4 }}>Tu plan vence el {fmtLargo(d.vence)}.</p>}
+        <FormasDePago cobro={cobro} />
+      </div>}
     <AvisoInstalar clave={'st_instalar_perfil_' + token} titulo="Tené tu rutina a mano"
       texto="Instalala en tu celular: se abre con un toque y la ves aunque no tengas señal." />
   </div>);
   else contenido = (<div>
       <h2>Hola, {(d.nombre || '').split(' ')[0]}</h2>
+
+      {primerPago && <div style={{ marginTop: 12 }}><PrimerPago cobro={cobro} /></div>}
 
       <div style={{ marginTop: 12 }}>
         <AvisoInstalar clave={'st_instalar_' + token} titulo="Tené tu rutina a mano"
@@ -6258,7 +6626,7 @@ function VistaAlumno({ token }) {
           <button className="btn chico" style={{ marginTop: 12 }} onClick={() => irA('guia')}>Leer la guía</button>
         </div>}
 
-      {d.dias_para_vencer !== null && d.dias_para_vencer !== undefined && d.dias_para_vencer <= 3 &&
+      {!primerPago && d.dias_para_vencer !== null && d.dias_para_vencer !== undefined && d.dias_para_vencer <= 3 &&
         <div className="recordatorio" role="alert">
           <h3>{d.dias_para_vencer < 0 ? 'Tu plan está vencido'
             : d.dias_para_vencer === 0 ? 'Tu plan vence hoy' : 'Tu plan está por vencer'}</h3>
@@ -6270,6 +6638,7 @@ function VistaAlumno({ token }) {
                 : 'Vence el ' + fmtLargo(d.vence) + ' (en ' + d.dias_para_vencer +
                   (d.dias_para_vencer === 1 ? ' día' : ' días') + '). Recordá abonarle a tu profe para seguir sin cortes.'}
           </p>
+          {cobro && <FormasDePago cobro={cobro} />}
         </div>}
 
       {d.indicacion &&
@@ -6288,7 +6657,7 @@ function VistaAlumno({ token }) {
             <button className="mini" onClick={() => setSemana(Math.max(1, d.semana - 1))}
               disabled={d.semana <= 1} title="Semana anterior">‹</button>
             <div className="centro-sem">
-              <b>Semana {d.semana}</b>
+              <b>Semana {d.semana}{d.programa ? ' de ' + d.programa.semanas : ''}</b>
               {d.semana === d.semana_en_curso
                 ? <span className="globo ok">la que estás haciendo</span>
                 : d.semana < d.semana_en_curso
@@ -6304,6 +6673,12 @@ function VistaAlumno({ token }) {
           <p className="suave" style={{ marginBottom: enCurso && Object.keys(d.ultima_vez || {}).length ? 4 : 18 }}>{d.rutina.nombre}</p>
           {enCurso && !!Object.keys(d.ultima_vez || {}).length &&
             <p className="chico" style={{ marginBottom: 18 }}>En cada ejercicio ves lo que hiciste la última vez, para saber con qué peso seguir.</p>}
+          {d.programa && d.programa.terminado && d.semana >= d.programa.semanas &&
+            <div className="recordatorio" style={{ marginBottom: 14 }}><h3>¡Completaste las {d.programa.semanas} semanas!</h3>
+              <p className="suave">Tu profe te va a pasar lo que sigue. Mientras, podés repetir la última semana.</p></div>}
+          {indicacionDe('') &&
+            <div className="indicacion"><h3>Indicación de tu profe para esta semana</h3>
+              <p style={{ marginTop: 6 }}>{indicacionDe('')}</p></div>}
           {d.rutina.dias.map((dia, i) => {
             const etiquetas = etiquetasBloque(dia.items);
             const ses = sesionDe(dia);
@@ -6318,6 +6693,8 @@ function VistaAlumno({ token }) {
                   <span className="globo ok">✓ Terminado el {fmt(ses.fecha)}</span>
                   {ses.esfuerzo && <span className="chico">esfuerzo {ses.esfuerzo}/10</span>}
                 </div>}
+              {indicacionDe(dia.id) &&
+                <div className="nota-profe"><b>Indicación de tu profe para este día</b>{indicacionDe(dia.id)}</div>}
               {enCurso && !!dia.items.length &&
                 <button className={'btn ' + (ses ? 'linea ' : '') + 'chico'} style={{ marginTop: 10 }}
                   onClick={() => empezar(dia)}>{ses ? 'Volver a entrenar este día' : 'Empezar a entrenar'}</button>}
@@ -6328,9 +6705,11 @@ function VistaAlumno({ token }) {
                       Superserie {it.bloque}: hacé estos ejercicios seguidos y descansá al terminar la vuelta.</div>}
                   <EjercicioAlumno item={it} series={d.series || []} etiqueta={etiquetas[it.id]}
                     observacion={obsDe(it)} soloLectura={d.semana !== d.semana_en_curso}
-                    ultima={enCurso ? ultimaDe(it) : null} notaProfe={notaDe(it)}
+                    ultima={ultimaDe(it)} notaProfe={notaDe(it)}
                     onGuardar={guardarSerie} onBorrar={borrarSerie} onObservar={observar} />
                 </React.Fragment>))}
+              {enCurso && dia.items.some(x => !esMovilidad(x)) &&
+                <SensacionDia dia={dia} ses={ses} guardar={guardarSensacion} />}
             </div>); })}
         </div>)}
   </div>);
@@ -6527,6 +6906,7 @@ function Hoy({ perfil, abrirAlumno, irA }) {
                 <EnlaceAlumno abrir={abrirAlumno} id={x.cliente_id}><b>{x.alumno}</b></EnlaceAlumno>
                 <span className="chico">{(x.dia || 'Día de rutina') + ' · ' + fmt(x.fecha)}
                   {x.duracion ? ' · ' + x.duracion + ' min' : ''}</span>
+                {x.sensacion && <span className="chico" style={{ display: 'block' }}>{textoSensacion(x.sensacion)}</span>}
                 {x.nota && <p style={{ marginTop: 2 }}>{x.nota}</p>}
               </div>
               {x.esfuerzo &&

@@ -34,9 +34,10 @@ node pruebas-seguridad.js  # importación, cookie de sesión, admin, marca propi
 node pruebas-negocio.js    # cobros, pantalla Hoy, reportes, app instalable (toca la base directo)
 node pruebas-entreno.js    # prescripción (descanso, RPE, tempo, superseries) y modo entrenando
 node pruebas-seguimiento.js  # orden de registros, notas por semana, "la última vez", registro corporal, cuestionario y PDFs
+node pruebas-semanas.js    # programa por semanas, series/reps/objetivo por semana, RIR, sensaciones, indicaciones y cobro (toca la base directo)
 ```
 
-En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $env:PORT=3210; npm start`. Antes de cada cambio en el backend, correr las seis, con la base de prueba borrada antes (`test.db*`): `pruebas.js` cuenta cuentas y alumnos y falla sobre una base usada. `pruebas-seguridad.js` firma sesiones con `JWT_SECRET`: tiene que ser el mismo que usa el servidor.
+En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $env:PORT=3210; npm start`. Antes de cada cambio en el backend, correr las siete, con la base de prueba borrada antes (`test.db*`): `pruebas.js` cuenta cuentas y alumnos y falla sobre una base usada. `pruebas-seguridad.js` firma sesiones con `JWT_SECRET`: tiene que ser el mismo que usa el servidor.
 
 **Node:** `@babel/core` 8 es solo ESM y `server.js` lo carga con `require()`. Eso necesita Node >= 20.19 o >= 22.12; con Node 20.17 el servidor no arranca (`ERR_REQUIRE_ESM`). En esta máquina hay Node 22.13 instalado con nvm.
 
@@ -57,6 +58,11 @@ En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $en
 - Registro corporal: usa la tabla `seguimiento` (un registro por alumno y día, índice único) con `cintura`, `cuello`, `origen`. `peso` puede ser NULL: lo que espera peso filtra `peso IS NOT NULL`. Rangos en `RANGO_CORPORAL`.
 - Cuestionario: plantilla precargada en `cuestionario-base.json`; `cuestionario_base` (una por cuenta, sin fila = la precargada), `cuestionarios` (copia por alumno, estados pendiente/en_progreso/completado/actualizacion; sin fila = no enviado) y `cuestionario_envios` (foto de preguntas + respuestas). `POST /api/clientes` le asigna uno obligatorio salvo `cuestionario: false` (la importación desde Excel no asigna). Validación en `revisarCuestionario` / `revisarRespuestas`; el frontend repite las reglas en `visiblesCuest` / `errorDeRespuesta`.
 - Documentos (PDF): tabla `documentos` + `documento_partes` (BLOB de 512 KB) + `documento_vistas`. **Se guardan en la base porque el disco de Render es efímero.** Se suben con el PDF crudo en el cuerpo (`express.raw`, header `X-Nombre`), máx. 15 MB, y se valida `%PDF-`. Solo se sirven por la API (`no-store`). El visor es PDF.js 3.11.174, copiado en `public/vendor/pdfjs-3.11.174/` (no como dependencia npm), con `isEvalSupported: false`.
+- Programa por semanas: `rutinas.semanas` (1 a 24) y `rutinas.arranque`. Con duración, las semanas se cuentan desde `arranque` y no se cortan al renovar el plan; sin duración siguen `clientes.inicio` como antes. Todo pasa por `relojDe(cliente, rutina)` (semana en curso, total, ciclo de notas = `'programa'` o `clientes.inicio`); las escrituras del alumno usan `data.relojDeRutina` / `semanaActual`.
+- Plan semana por semana: `plan_semanas` (series y reps de un ítem en una semana; sin fila = lo de la rutina; `item_id` de rutina o plantilla, se copia con `data.copiarPlan`). `aplicarSemana()` pone los valores de la semana en los ítems (`series_base`/`reps_base` = lo de la rutina). El "peso objetivo / indicación" por ejercicio es la nota de `notas_semana`. `notas_dia`: indicación para la semana entera (`dia_id = ''`) o para un día. Rutas: `PUT /api/items/:id/semana/:n`, `PUT /api/rutinas/:id/indicacion/:n`, `GET /api/rutinas/:id/plan` (vista general), `POST /api/rutinas/:id/plan/copiar`.
+- `series_log.rir` ('3-2', '2-1', '1-0', '0-F' = fallo) y `sesiones.sensacion` ('bien', 'costo', 'vida'). En `POST /api/alumno/:token/sesion` solo se toca lo que viene en el pedido. Los ejercicios del grupo "Movilidad" no llevan series en la vista del alumno (`esMovilidad` en el frontend).
+- Indicaciones: `POST /api/indicaciones/:id/quitar` (el alumno deja de verla, queda en el historial con `quitada`); `DELETE` la borra del todo.
+- Cobro: `cuentas.cobro_link` y `cobro_alias` (`GET/PUT /api/cobro`, en Configuración). El alumno recibe `cobro` con `primer_pago` (sin pagos anotados y alta reciente o sin rutina) y ve las formas de pago al arrancar y cuando se le vence el plan.
 - Recordatorios: el frontend arma links `wa.me` con el texto escrito (`MENSAJE`, `numeroWhatsApp` normaliza teléfonos argentinos). No hay envío automático ni API de WhatsApp.
 
 ## Seguridad (no romper)

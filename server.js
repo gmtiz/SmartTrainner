@@ -269,6 +269,17 @@ const TABLAS = [
   `CREATE TABLE IF NOT EXISTS documento_vistas (
      documento_id TEXT NOT NULL, cuenta_id TEXT NOT NULL, cliente_id TEXT NOT NULL,
      primera TEXT NOT NULL, ultima TEXT NOT NULL, PRIMARY KEY (documento_id, cliente_id))`,
+  // Planificación por semana: series y reps de un ejercicio en una semana puntual
+  // (si no hay fila, vale lo de la rutina). item_id es de rutina_items o de plantilla_items.
+  `CREATE TABLE IF NOT EXISTS plan_semanas (
+     id TEXT PRIMARY KEY, cuenta_id TEXT NOT NULL, item_id TEXT NOT NULL, semana INTEGER NOT NULL,
+     series TEXT, reps TEXT, creado TEXT NOT NULL)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ux_plan_semanas ON plan_semanas(item_id, semana)`,
+  // Indicación del entrenador para una semana entera (dia_id = '') o para un día de esa semana.
+  `CREATE TABLE IF NOT EXISTS notas_dia (
+     id TEXT PRIMARY KEY, cuenta_id TEXT NOT NULL, cliente_id TEXT NOT NULL, rutina_id TEXT NOT NULL,
+     dia_id TEXT NOT NULL, ciclo TEXT NOT NULL, semana INTEGER NOT NULL, texto TEXT NOT NULL, creado TEXT NOT NULL)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ux_notas_dia ON notas_dia(rutina_id, dia_id, ciclo, semana)`,
   `CREATE INDEX IF NOT EXISTS ix_clientes_cuenta ON clientes(cuenta_id)`,
   `CREATE INDEX IF NOT EXISTS ix_clientes_token ON clientes(token)`,
   `CREATE INDEX IF NOT EXISTS ix_ejercicios_cuenta ON ejercicios(cuenta_id)`,
@@ -332,7 +343,21 @@ const COLUMNAS = [
   ['seguimiento', 'cintura', 'REAL'],
   ['seguimiento', 'cuello', 'REAL'],
   ['seguimiento', 'origen', 'TEXT'],
-  ['seguimiento', 'actualizado', 'TEXT']
+  ['seguimiento', 'actualizado', 'TEXT'],
+  // Programa por semanas: cuántas dura la rutina (4, 6, 8, 12...) y desde qué día se cuentan.
+  // Sin "semanas", la rutina sigue el ciclo del plan mensual como siempre.
+  ['rutinas', 'semanas', 'INTEGER'],
+  ['rutinas', 'arranque', 'TEXT'],
+  ['plantillas', 'semanas', 'INTEGER'],
+  // Intensidad de cada serie que anota el alumno: RIR 3-2, 2-1, 1-0 o 0 / fallo.
+  ['series_log', 'rir', 'TEXT'],
+  // Cómo terminó el día: sin problemas, costó o dejando la vida.
+  ['sesiones', 'sensacion', 'TEXT'],
+  // Indicación que el entrenador sacó: el alumno deja de verla, pero queda en el historial.
+  ['indicaciones', 'quitada', 'TEXT'],
+  // Cómo le pagan los alumnos al entrenador: link de pago y alias para transferir.
+  ['cuentas', 'cobro_link', 'TEXT'],
+  ['cuentas', 'cobro_alias', 'TEXT']
 ];
 
 async function prepararBase() {
@@ -468,6 +493,13 @@ const RANGOS = {
   plata: [0, 100000000]   // cuota o pago, en pesos
 };
 const MEDIOS_PAGO = ['efectivo', 'transferencia', 'mercadopago', 'tarjeta', 'otro'];
+// Intensidad de una serie (repeticiones en reserva). '0-F' = 0 o al fallo.
+const RIRS = ['3-2', '2-1', '1-0', '0-F'];
+// Cómo terminó el día el alumno.
+const SENSACIONES = ['bien', 'costo', 'vida'];
+const SEMANAS_MAX = 24;   // duración máxima de un programa por semanas
+// Texto corto de un campo libre, sin caracteres de control.
+const textoLimpio = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, max);
 
 /* Prescripción de un ejercicio: descanso, intensidad, tempo y superserie.
    Devuelve { error } o { valores }. Lo que no viene en el pedido queda afuera,
@@ -610,6 +642,25 @@ const semanaDe = (inicio, fecha) => {
 // Arranque del ciclo para filtrar lo anotado. Si la fecha es futura o no hay, no filtra.
 const desdeCiclo = inicio => (inicio && esFecha(inicio) && inicio <= hoy()) ? inicio : '0000-01-01';
 
+/* Cómo se cuentan las semanas de una rutina.
+   - Con duración (programa de 4, 6, 12... semanas): desde su arranque, sin cortarse
+     cuando se renueva el plan mensual. Pasada la última semana se sigue contando,
+     y "terminado" avisa que el programa ya se cumplió.
+   - Sin duración: como siempre, desde el arranque del plan (se reinicia al renovar).
+   ciclo separa las notas del entrenador: en un programa valen para toda su duración. */
+const esPrograma = r => !!(r && r.semanas && esFecha(r.arranque));
+function relojDe(c, r) {
+  if (esPrograma(r)) {
+    const enCurso = semanaDe(r.arranque);
+    return { programa: true, inicio: r.arranque, total: Number(r.semanas), en_curso: enCurso,
+             terminado: r.arranque <= hoy() && enCurso > Number(r.semanas), ciclo: 'programa' };
+  }
+  const enCurso = semanaDe(c.inicio);
+  const delPlan = c.vence && esFecha(c.vence) && esFecha(c.inicio) ? Math.ceil(diasEntre(c.inicio, c.vence) / 7) : 4;
+  return { programa: false, inicio: c.inicio, total: Math.max(delPlan, enCurso), en_curso: enCurso,
+           terminado: false, ciclo: esFecha(c.inicio) ? c.inicio : '-' };
+}
+
 // Series en el orden en que se leen: por fecha, los ejercicios como están en la rutina
 // y las series de la 1 en adelante. Lo anotado fuera de la rutina va al final del día.
 const ordenarSeries = filas => filas.sort((a, b) =>
@@ -650,7 +701,7 @@ const data = {
   cuenta: async id =>
     (await data.q(
       `SELECT id, email, nombre, rol, plan, creada, sesiones_desde, capacidad, sesion_version,
-              marca_nombre, marca_color, marca_logo_tipo, marca_version
+              marca_nombre, marca_color, marca_logo_tipo, marca_version, cobro_link, cobro_alias
          FROM cuentas WHERE id = ?`, [id]))[0],
 
   /* --- grupos musculares --- */
@@ -944,11 +995,20 @@ const data = {
     return data.rutinaCompleta(cuentaId, id);
   },
 
-  async editarRutina(cuentaId, id, { nombre }) {
-    const r = (await data.q('SELECT id FROM rutinas WHERE id = ? AND cuenta_id = ?', [id, cuentaId]))[0];
+  // Lo que no viene en el pedido queda como estaba. semanas = null vuelve al ciclo del plan.
+  async editarRutina(cuentaId, id, b) {
+    const r = (await data.q('SELECT * FROM rutinas WHERE id = ? AND cuenta_id = ?', [id, cuentaId]))[0];
     if (!r) return false;
-    await data.run('UPDATE rutinas SET nombre = ? WHERE id = ? AND cuenta_id = ?',
-      [String(nombre).trim(), id, cuentaId]);
+    const nombre = b.nombre !== undefined ? String(b.nombre).trim() : r.nombre;
+    const semanas = b.semanas !== undefined ? b.semanas : r.semanas;
+    let arranque = b.arranque !== undefined ? b.arranque : r.arranque;
+    if (semanas && !esFecha(arranque)) {
+      // Al pasar a programa, la semana 1 es la del plan actual: el alumno no salta de semana.
+      const c = await data.cliente(cuentaId, r.cliente_id);
+      arranque = c && esFecha(c.inicio) ? c.inicio : hoy();
+    }
+    await data.run('UPDATE rutinas SET nombre = ?, semanas = ?, arranque = ? WHERE id = ? AND cuenta_id = ?',
+      [nombre, semanas || null, semanas ? arranque : null, id, cuentaId]);
     return true;
   },
 
@@ -956,8 +1016,12 @@ const data = {
     const r = (await data.q('SELECT id FROM rutinas WHERE id = ? AND cuenta_id = ?', [id, cuentaId]))[0];
     if (!r) return false;
     const dias = await data.q('SELECT id FROM rutina_dias WHERE rutina_id = ? AND cuenta_id = ?', [id, cuentaId]);
-    for (const d of dias)
+    for (const d of dias) {
+      await data.run(`DELETE FROM plan_semanas WHERE cuenta_id = ? AND item_id IN
+                       (SELECT id FROM rutina_items WHERE dia_id = ? AND cuenta_id = ?)`, [cuentaId, d.id, cuentaId]);
       await data.run('DELETE FROM rutina_items WHERE dia_id = ? AND cuenta_id = ?', [d.id, cuentaId]);
+    }
+    await data.run('DELETE FROM notas_dia WHERE rutina_id = ? AND cuenta_id = ?', [id, cuentaId]);
     await data.run('DELETE FROM rutina_dias WHERE rutina_id = ? AND cuenta_id = ?', [id, cuentaId]);
     await data.run('DELETE FROM rutinas WHERE id = ? AND cuenta_id = ?', [id, cuentaId]);
     return true;
@@ -989,7 +1053,10 @@ const data = {
   async borrarDia(cuentaId, id) {
     const d = await data.dia(cuentaId, id);
     if (!d) return false;
+    await data.run(`DELETE FROM plan_semanas WHERE cuenta_id = ? AND item_id IN
+                     (SELECT id FROM rutina_items WHERE dia_id = ? AND cuenta_id = ?)`, [cuentaId, id, cuentaId]);
     await data.run('DELETE FROM rutina_items WHERE dia_id = ? AND cuenta_id = ?', [id, cuentaId]);
+    await data.run('DELETE FROM notas_dia WHERE dia_id = ? AND cuenta_id = ?', [id, cuentaId]);
     await data.run('DELETE FROM rutina_dias WHERE id = ? AND cuenta_id = ?', [id, cuentaId]);
     return true;
   },
@@ -1027,8 +1094,19 @@ const data = {
     return true;
   },
 
-  borrarItem: (cuentaId, id) =>
-    data.run('DELETE FROM rutina_items WHERE id = ? AND cuenta_id = ?', [id, cuentaId]),
+  async borrarItem(cuentaId, id) {
+    await data.run('DELETE FROM plan_semanas WHERE item_id = ? AND cuenta_id = ?', [id, cuentaId]);
+    await data.run('DELETE FROM rutina_items WHERE id = ? AND cuenta_id = ?', [id, cuentaId]);
+  },
+
+  // Copia las series y reps semana por semana de un ejercicio a su copia (rutina <-> plantilla).
+  async copiarPlan(cuentaId, deItem, aItem) {
+    const filas = await data.q('SELECT semana, series, reps FROM plan_semanas WHERE item_id = ? AND cuenta_id = ?',
+      [deItem, cuentaId]);
+    for (const f of filas)
+      await data.run('INSERT INTO plan_semanas (id, cuenta_id, item_id, semana, series, reps, creado) VALUES (?,?,?,?,?,?,?)',
+        [uid(), cuentaId, aItem, f.semana, f.series, f.reps, ahora()]);
+  },
 
   // Reordenar los ejercicios de un día (el orden viene del arrastre en pantalla).
   async ordenarItems(cuentaId, diaId, ids) {
@@ -1052,8 +1130,10 @@ const data = {
     const pesos = conPesos ? await data.ultimosPesos(cuentaId, src.cliente_id) : {};
 
     const nuevaId = uid();
-    await data.run('INSERT INTO rutinas (id, cuenta_id, cliente_id, nombre, inicio) VALUES (?,?,?,?,?)',
-      [nuevaId, cuentaId, destinoClienteId, String(nombre || src.nombre).trim(), hoy()]);
+    // Un programa por semanas se copia con su duración y arranca de nuevo hoy.
+    await data.run('INSERT INTO rutinas (id, cuenta_id, cliente_id, nombre, inicio, semanas, arranque) VALUES (?,?,?,?,?,?,?)',
+      [nuevaId, cuentaId, destinoClienteId, String(nombre || src.nombre).trim(), hoy(),
+       src.semanas || null, src.semanas ? hoy() : null]);
     let copiados = 0;
     for (const d of src.dias) {
       const diaId = uid();
@@ -1064,11 +1144,13 @@ const data = {
         const logrado = pesos[it.ejercicio_id];
         const peso = logrado ? String(logrado.kg) : (it.peso_sugerido || null);
         if (logrado) copiados++;
+        const nuevoItem = uid();
         await data.run(
           `INSERT INTO rutina_items (id, cuenta_id, dia_id, ejercicio_id, orden, series, reps, nota, peso_sugerido,
                                      descanso, intensidad, tempo, bloque)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          [uid(), cuentaId, diaId, it.ejercicio_id, it.orden, it.series, it.reps, it.nota, peso, ...extrasDe(it)]);
+          [nuevoItem, cuentaId, diaId, it.ejercicio_id, it.orden, it.series, it.reps, it.nota, peso, ...extrasDe(it)]);
+        await data.copiarPlan(cuentaId, it.id, nuevoItem);
       }
     }
     const rutina = await data.rutinaCompleta(cuentaId, nuevaId);
@@ -1392,8 +1474,10 @@ const data = {
     return true;
   },
 
-  borrarItemPlantilla: (cuentaId, id) =>
-    data.run('DELETE FROM plantilla_items WHERE id = ? AND cuenta_id = ?', [id, cuentaId]),
+  async borrarItemPlantilla(cuentaId, id) {
+    await data.run('DELETE FROM plan_semanas WHERE item_id = ? AND cuenta_id = ?', [id, cuentaId]);
+    await data.run('DELETE FROM plantilla_items WHERE id = ? AND cuenta_id = ?', [id, cuentaId]);
+  },
 
   async ordenarItemsPlantilla(cuentaId, diaId, ids) {
     if (!await data.plantillaDia(cuentaId, diaId)) return false;
@@ -1409,20 +1493,23 @@ const data = {
     const src = await data.rutinaCompleta(cuentaId, rutinaId);
     if (!src) return null;
     const id = uid();
-    await data.run('INSERT INTO plantillas (id, cuenta_id, nombre, creada) VALUES (?,?,?,?)',
-      [id, cuentaId, String(nombre || src.nombre).trim(), hoy()]);
+    await data.run('INSERT INTO plantillas (id, cuenta_id, nombre, creada, semanas) VALUES (?,?,?,?,?)',
+      [id, cuentaId, String(nombre || src.nombre).trim(), hoy(), src.semanas || null]);
     for (const d of src.dias) {
       const diaId = uid();
       await data.run(
         'INSERT INTO plantilla_dias (id, cuenta_id, plantilla_id, orden, nombre, dia_sugerido) VALUES (?,?,?,?,?,?)',
         [diaId, cuentaId, id, d.orden, d.nombre, d.dia_sugerido]);
-      for (const it of d.items)
+      for (const it of d.items) {
+        const nuevoItem = uid();
         await data.run(
           `INSERT INTO plantilla_items (id, cuenta_id, dia_id, ejercicio_id, orden, series, reps, nota, peso_sugerido,
                                         descanso, intensidad, tempo, bloque)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          [uid(), cuentaId, diaId, it.ejercicio_id, it.orden, it.series, it.reps, it.nota, it.peso_sugerido,
+          [nuevoItem, cuentaId, diaId, it.ejercicio_id, it.orden, it.series, it.reps, it.nota, it.peso_sugerido,
            ...extrasDe(it)]);
+        await data.copiarPlan(cuentaId, it.id, nuevoItem);
+      }
     }
     return data.plantillaCompleta(cuentaId, id);
   },
@@ -1433,28 +1520,34 @@ const data = {
     if (!p) return null;
     if (!await data.cliente(cuentaId, clienteId)) return null;
     const rutinaId = uid();
-    await data.run('INSERT INTO rutinas (id, cuenta_id, cliente_id, nombre, inicio) VALUES (?,?,?,?,?)',
-      [rutinaId, cuentaId, clienteId, String(nombre || p.nombre).trim(), hoy()]);
+    await data.run('INSERT INTO rutinas (id, cuenta_id, cliente_id, nombre, inicio, semanas, arranque) VALUES (?,?,?,?,?,?,?)',
+      [rutinaId, cuentaId, clienteId, String(nombre || p.nombre).trim(), hoy(), p.semanas || null, p.semanas ? hoy() : null]);
     for (const d of p.dias) {
       const diaId = uid();
       await data.run(
         'INSERT INTO rutina_dias (id, cuenta_id, rutina_id, orden, nombre, dia_sugerido) VALUES (?,?,?,?,?,?)',
         [diaId, cuentaId, rutinaId, d.orden, d.nombre, d.dia_sugerido]);
-      for (const it of d.items)
+      for (const it of d.items) {
+        const nuevoItem = uid();
         await data.run(
           `INSERT INTO rutina_items (id, cuenta_id, dia_id, ejercicio_id, orden, series, reps, nota, peso_sugerido,
                                      descanso, intensidad, tempo, bloque)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          [uid(), cuentaId, diaId, it.ejercicio_id, it.orden, it.series, it.reps, it.nota, it.peso_sugerido,
+          [nuevoItem, cuentaId, diaId, it.ejercicio_id, it.orden, it.series, it.reps, it.nota, it.peso_sugerido,
            ...extrasDe(it)]);
+        await data.copiarPlan(cuentaId, it.id, nuevoItem);
+      }
     }
     return data.rutinaCompleta(cuentaId, rutinaId);
   },
 
   async borrarPlantilla(cuentaId, id) {
     const dias = await data.q('SELECT id FROM plantilla_dias WHERE plantilla_id = ? AND cuenta_id = ?', [id, cuentaId]);
-    for (const d of dias)
+    for (const d of dias) {
+      await data.run(`DELETE FROM plan_semanas WHERE cuenta_id = ? AND item_id IN
+                       (SELECT id FROM plantilla_items WHERE dia_id = ? AND cuenta_id = ?)`, [cuentaId, d.id, cuentaId]);
       await data.run('DELETE FROM plantilla_items WHERE dia_id = ? AND cuenta_id = ?', [d.id, cuentaId]);
+    }
     await data.run('DELETE FROM plantilla_dias WHERE plantilla_id = ? AND cuenta_id = ?', [id, cuentaId]);
     await data.run('DELETE FROM plantillas WHERE id = ? AND cuenta_id = ?', [id, cuentaId]);
   },
@@ -1486,7 +1579,20 @@ const data = {
   /* --- registros del alumno --- */
   // Cada fila es una serie numerada. Si el alumno vuelve a anotar la misma serie
   // del mismo ejercicio en el mismo día, se corrige en vez de duplicarse.
-  async registrarSerie(cliente, { item_id, ejercicio_id, numero, kg, reps }) {
+  // El reloj de semanas de una rutina del alumno (o el del plan, si no hay rutina).
+  async relojDeRutina(cliente, rutinaId) {
+    const r = rutinaId ? (await data.q('SELECT * FROM rutinas WHERE id = ? AND cuenta_id = ? AND cliente_id = ?',
+      [rutinaId, cliente.cuenta_id, cliente.id]))[0] : null;
+    return relojDe(cliente, r);
+  },
+  // El de la rutina que está haciendo ahora (la más nueva).
+  async relojActual(cliente) {
+    const r = (await data.rutinasDe(cliente.cuenta_id, cliente.id))[0];
+    return relojDe(cliente, r);
+  },
+
+  async registrarSerie(cliente, { item_id, ejercicio_id, numero, kg, reps, rir }) {
+    rir = RIRS.includes(rir) ? rir : null;
     let rutina_id = null, dia_id = null, ejId = ejercicio_id;
     if (item_id) {
       const it = (await data.q(
@@ -1516,18 +1622,20 @@ const data = {
       [cliente.id, hoy(), n, item_id || ejId]))[0];
 
     if (ya) {
-      await data.run('UPDATE series_log SET kg = ?, reps = ?, creado = ? WHERE id = ?',
-        [Number(kg), Number(reps), ahora(), ya.id]);
+      await data.run('UPDATE series_log SET kg = ?, reps = ?, rir = ?, creado = ? WHERE id = ?',
+        [Number(kg), Number(reps), rir, ahora(), ya.id]);
       return { id: ya.id, numero: n };
     }
     const id = uid();
+    // La semana se cuenta con el reloj de su rutina (un programa no se corta al renovar el plan).
+    const semana = (await data.relojDeRutina(cliente, rutina_id)).en_curso;
     try {
       await data.run(
         `INSERT INTO series_log (id, cuenta_id, cliente_id, ejercicio_id, fecha, kg, reps,
-                                 rutina_id, dia_id, item_id, semana, numero, creado)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                                 rutina_id, dia_id, item_id, semana, numero, creado, rir)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [id, cliente.cuenta_id, cliente.id, ejId, hoy(), Number(kg), Number(reps),
-         rutina_id, dia_id, item_id || null, semanaDe(cliente.inicio), n, ahora()]);
+         rutina_id, dia_id, item_id || null, semana, n, ahora(), rir]);
     } catch (e) {
       // Dos toques seguidos en "Guardar": el segundo llega antes de que exista la fila
       // y choca con el índice único. Esa serie ya está: se corrige en vez de duplicarse.
@@ -1536,8 +1644,8 @@ const data = {
         'SELECT id FROM series_log WHERE cliente_id = ? AND fecha = ? AND item_id = ? AND numero = ?',
         [cliente.id, hoy(), item_id, n]))[0];
       if (!otra) throw e;
-      await data.run('UPDATE series_log SET kg = ?, reps = ?, creado = ? WHERE id = ?',
-        [Number(kg), Number(reps), ahora(), otra.id]);
+      await data.run('UPDATE series_log SET kg = ?, reps = ?, rir = ?, creado = ? WHERE id = ?',
+        [Number(kg), Number(reps), rir, ahora(), otra.id]);
       return { id: otra.id, numero: n };
     }
     return { id, numero: n };
@@ -1551,13 +1659,13 @@ const data = {
 
   /* --- observaciones del alumno, una por ejercicio y día --- */
   async guardarObservacion(cliente, { item_id, ejercicio_id, texto }) {
-    let ejId = ejercicio_id;
+    let ejId = ejercicio_id, rutinaId = null;
     if (item_id) {
       const it = (await data.q(
-        'SELECT ejercicio_id FROM rutina_items WHERE id = ? AND cuenta_id = ?',
-        [item_id, cliente.cuenta_id]))[0];
+        `SELECT i.ejercicio_id, d.rutina_id FROM rutina_items i JOIN rutina_dias d ON d.id = i.dia_id
+          WHERE i.id = ? AND i.cuenta_id = ?`, [item_id, cliente.cuenta_id]))[0];
       if (!it) return null;
-      ejId = it.ejercicio_id;
+      ejId = it.ejercicio_id; rutinaId = it.rutina_id;
     }
     const limpio = String(texto || '').trim().slice(0, 500);
     const ya = (await data.q(
@@ -1573,7 +1681,7 @@ const data = {
       `INSERT INTO observaciones (id, cuenta_id, cliente_id, item_id, ejercicio_id, fecha, semana, texto, creado)
        VALUES (?,?,?,?,?,?,?,?,?)`,
       [uid(), cliente.cuenta_id, cliente.id, item_id || null, ejId, hoy(),
-       semanaDe(cliente.inicio), limpio, ahora()]);
+       (await data.relojDeRutina(cliente, rutinaId)).en_curso, limpio, ahora()]);
     return { ok: true, texto: limpio };
   },
 
@@ -1583,7 +1691,8 @@ const data = {
 
   /* --- entrenamiento terminado: el alumno cierra el día y cuenta cómo le fue --- */
   // Uno por día de rutina y fecha: si lo vuelve a cerrar, se corrige.
-  async terminarSesion(cliente, { dia_id, esfuerzo, nota, duracion }) {
+  // Lo que no viene en el pedido (por ejemplo, solo la sensación del día) queda como estaba.
+  async terminarSesion(cliente, { dia_id, esfuerzo, nota, duracion, sensacion }) {
     const d = (await data.q(
       `SELECT d.id, d.rutina_id FROM rutina_dias d JOIN rutinas r ON r.id = d.rutina_id AND r.cuenta_id = d.cuenta_id
         WHERE d.id = ? AND d.cuenta_id = ? AND r.cliente_id = ?`, [dia_id, cliente.cuenta_id, cliente.id]))[0];
@@ -1591,13 +1700,16 @@ const data = {
     const h = hoy();
     const ya = (await data.q('SELECT id FROM sesiones WHERE cliente_id = ? AND dia_id = ? AND fecha = ?',
       [cliente.id, d.id, h]))[0];
-    if (ya) await data.run('UPDATE sesiones SET esfuerzo = ?, nota = ?, duracion = ?, creado = ? WHERE id = ?',
-      [esfuerzo, nota, duracion, ahora(), ya.id]);
-    else await data.run(
-      `INSERT INTO sesiones (id, cuenta_id, cliente_id, rutina_id, dia_id, fecha, semana, esfuerzo, nota, duracion, creado)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-      [uid(), cliente.cuenta_id, cliente.id, d.rutina_id, d.id, h, semanaDe(cliente.inicio),
-       esfuerzo, nota, duracion, ahora()]);
+    const v = { esfuerzo, nota, duracion, sensacion };
+    if (ya) {
+      const campos = Object.keys(v).filter(k => v[k] !== undefined);
+      await data.run(`UPDATE sesiones SET ${campos.map(k => k + ' = ?').join(', ')}${campos.length ? ', ' : ''}creado = ? WHERE id = ?`,
+        [...campos.map(k => v[k]), ahora(), ya.id]);
+    } else await data.run(
+      `INSERT INTO sesiones (id, cuenta_id, cliente_id, rutina_id, dia_id, fecha, semana, esfuerzo, nota, duracion, creado, sensacion)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [uid(), cliente.cuenta_id, cliente.id, d.rutina_id, d.id, h, (await data.relojDeRutina(cliente, d.rutina_id)).en_curso,
+       esfuerzo ?? null, nota ?? null, duracion ?? null, ahora(), sensacion ?? null]);
     return { ok: true };
   },
 
@@ -1613,9 +1725,19 @@ const data = {
       [cuentaId, clienteId]),
 
   /* --- indicaciones del entrenador --- */
-  indicacionActiva: async (cuentaId, clienteId) =>
-    (await data.q('SELECT * FROM indicaciones WHERE cuenta_id = ? AND cliente_id = ? ORDER BY creado DESC LIMIT 1',
-      [cuentaId, clienteId]))[0],
+  // Vale la última. Si el entrenador la sacó, el alumno no ve ninguna (no reaparece la anterior).
+  indicacionActiva: async (cuentaId, clienteId) => {
+    const i = (await data.q('SELECT * FROM indicaciones WHERE cuenta_id = ? AND cliente_id = ? ORDER BY creado DESC LIMIT 1',
+      [cuentaId, clienteId]))[0];
+    return i && !i.quitada ? i : undefined;
+  },
+
+  async quitarIndicacion(cuentaId, id) {
+    const i = (await data.q('SELECT id FROM indicaciones WHERE id = ? AND cuenta_id = ?', [id, cuentaId]))[0];
+    if (!i) return false;
+    await data.run('UPDATE indicaciones SET quitada = ? WHERE id = ? AND cuenta_id = ?', [ahora(), id, cuentaId]);
+    return true;
+  },
 
   indicacionesDe: (cuentaId, clienteId) =>
     data.q('SELECT * FROM indicaciones WHERE cuenta_id = ? AND cliente_id = ? ORDER BY creado DESC LIMIT 30',
@@ -1671,7 +1793,7 @@ const data = {
       if (!dias.has(clave)) dias.set(clave, { fecha: f.fecha, dia: f.dia_nombre, rutina: f.rutina_nombre, ejercicios: new Map() });
       const ejs = dias.get(clave).ejercicios;
       if (!ejs.has(f.ejercicio)) ejs.set(f.ejercicio, []);
-      ejs.get(f.ejercicio).push({ id: f.id, kg: f.kg, reps: f.reps, creado: f.creado });
+      ejs.get(f.ejercicio).push({ id: f.id, kg: f.kg, reps: f.reps, rir: f.rir || null, creado: f.creado });
     }
     return [...semanas.entries()].sort((a, b) => b[0] - a[0]).map(([semana, dias]) => ({
       semana,
@@ -1868,7 +1990,7 @@ const data = {
 
     // Entrenamientos que los alumnos cerraron en los últimos días, con el esfuerzo que contaron.
     const sesiones = await data.q(
-      `SELECT s.id, s.cliente_id, s.fecha, s.esfuerzo, s.nota, s.duracion, c.nombre AS alumno, d.nombre AS dia
+      `SELECT s.id, s.cliente_id, s.fecha, s.esfuerzo, s.sensacion, s.nota, s.duracion, c.nombre AS alumno, d.nombre AS dia
          FROM sesiones s
          JOIN clientes c ON c.id = s.cliente_id AND c.cuenta_id = s.cuenta_id
          LEFT JOIN rutina_dias d ON d.id = s.dia_id AND d.cuenta_id = s.cuenta_id
@@ -2005,6 +2127,19 @@ const data = {
 const inicioDeSemana = (inicio, semana) =>
   esFecha(inicio) ? sumarDias(inicio, (Math.max(1, semana) - 1) * 7) : hoy();
 
+// Pone en cada ejercicio las series y reps de la semana (si el entrenador las cambió para esa
+// semana). Lo de la rutina queda en series_base / reps_base.
+function aplicarSemana(rutina, plan) {
+  for (const d of rutina.dias) for (const it of d.items) {
+    it.series_base = it.series; it.reps_base = it.reps;
+    const p = plan.find(x => x.item_id === it.id);
+    it.cambia_semana = !!p;
+    if (p && p.series) it.series = p.series;
+    if (p && p.reps) it.reps = p.reps;
+  }
+  return rutina;
+}
+
 Object.assign(data, {
   // Las notas que dejó el entrenador para una semana de una rutina.
   // ciclo = el arranque del plan: si el plan se renueva con la misma rutina, la
@@ -2019,12 +2154,12 @@ Object.assign(data, {
 
   async guardarNotaSemana(cuentaId, itemId, semana, texto) {
     const it = (await data.q(
-      `SELECT i.id, r.cliente_id, c.inicio FROM rutina_items i
+      `SELECT i.id, r.cliente_id, c.inicio, r.semanas, r.arranque FROM rutina_items i
          JOIN rutina_dias d ON d.id = i.dia_id JOIN rutinas r ON r.id = d.rutina_id
          JOIN clientes c ON c.id = r.cliente_id AND c.cuenta_id = r.cuenta_id
         WHERE i.id = ? AND i.cuenta_id = ? AND c.activo = 1`, [itemId, cuentaId]))[0];
     if (!it) return null;
-    const ciclo = esFecha(it.inicio) ? it.inicio : '-';
+    const ciclo = relojDe({ inicio: it.inicio }, it).ciclo;
     const limpio = String(texto || '').trim().slice(0, 500);
     const ya = (await data.q(
       'SELECT id FROM notas_semana WHERE cliente_id = ? AND item_id = ? AND ciclo = ? AND semana = ?',
@@ -2046,7 +2181,7 @@ Object.assign(data, {
   async ultimaVez(cuentaId, clienteId, items, antesDe) {
     if (!items.length) return {};
     const filas = await data.q(
-      `SELECT item_id, ejercicio_id, fecha, semana, numero, kg, reps, creado FROM series_log
+      `SELECT item_id, ejercicio_id, fecha, semana, numero, kg, reps, rir, creado FROM series_log
         WHERE cuenta_id = ? AND cliente_id = ? AND fecha < ? AND fecha >= ?
         ORDER BY fecha DESC, numero, creado`,
       [cuentaId, clienteId, antesDe, sumarDias(antesDe, -120)]);
@@ -2058,35 +2193,130 @@ Object.assign(data, {
       const mismas = filas.filter(f => f.fecha === base.fecha &&
         (base.item_id ? f.item_id === base.item_id : f.ejercicio_id === base.ejercicio_id && !f.item_id));
       r[it.id] = { fecha: base.fecha, semana: base.semana || null,
-                   series: mismas.map((f, i) => ({ numero: f.numero || i + 1, kg: f.kg, reps: f.reps })) };
+                   series: mismas.map((f, i) => ({ numero: f.numero || i + 1, kg: f.kg, reps: f.reps, rir: f.rir || null })) };
     }
     return r;
   },
 
   // Vista del entrenador: una semana de una rutina, con lo anotado y sus notas.
+  // Series y reps semana por semana de los ejercicios de una rutina (de una semana o de todas).
+  async planDe(cuentaId, rutina, semana) {
+    const ids = rutina.dias.flatMap(d => d.items.map(i => i.id));
+    if (!ids.length) return [];
+    return data.q(`SELECT item_id, semana, series, reps FROM plan_semanas
+                    WHERE cuenta_id = ? AND item_id IN (${ids.map(() => '?').join(',')})${semana ? ' AND semana = ?' : ''}
+                    ORDER BY semana`, [cuentaId, ...ids, ...(semana ? [semana] : [])]);
+  },
+
+  // Indicaciones del entrenador para la semana entera (dia_id '') y para cada día.
+  notasDia: (cuentaId, rutinaId, semana, ciclo) =>
+    data.q(`SELECT dia_id, semana, texto, creado FROM notas_dia
+             WHERE cuenta_id = ? AND rutina_id = ? AND (? IS NULL OR semana = ?) AND (? IS NULL OR ciclo = ?)
+             ORDER BY semana, creado`, [cuentaId, rutinaId, semana || null, semana || null, ciclo || null, ciclo || null]),
+
+  async guardarNotaDia(cuentaId, c, r, diaId, semana, texto) {
+    if (diaId && !(await data.q('SELECT id FROM rutina_dias WHERE id = ? AND rutina_id = ? AND cuenta_id = ?',
+      [diaId, r.id, cuentaId]))[0]) return null;
+    const ciclo = relojDe(c, r).ciclo;
+    const limpio = String(texto || '').trim().slice(0, 1000);
+    const ya = (await data.q('SELECT id FROM notas_dia WHERE rutina_id = ? AND dia_id = ? AND ciclo = ? AND semana = ?',
+      [r.id, diaId, ciclo, semana]))[0];
+    if (!limpio) {
+      if (ya) await data.run('DELETE FROM notas_dia WHERE id = ?', [ya.id]);
+      return { ok: true, texto: '' };
+    }
+    if (ya) await data.run('UPDATE notas_dia SET texto = ?, creado = ? WHERE id = ?', [limpio, ahora(), ya.id]);
+    else await data.run(
+      `INSERT INTO notas_dia (id, cuenta_id, cliente_id, rutina_id, dia_id, ciclo, semana, texto, creado)
+       VALUES (?,?,?,?,?,?,?,?,?)`, [uid(), cuentaId, c.id, r.id, diaId, ciclo, semana, limpio, ahora()]);
+    return { ok: true, texto: limpio };
+  },
+
+  // Series y reps de una semana (vacío = vuelve a lo de la rutina) y el objetivo, que es la nota de la semana.
+  async guardarPlanSemana(cuentaId, itemId, semana, b) {
+    const it = (await data.q(
+      `SELECT i.id FROM rutina_items i JOIN rutina_dias d ON d.id = i.dia_id JOIN rutinas r ON r.id = d.rutina_id
+         JOIN clientes c ON c.id = r.cliente_id AND c.cuenta_id = r.cuenta_id
+        WHERE i.id = ? AND i.cuenta_id = ? AND c.activo = 1`, [itemId, cuentaId]))[0];
+    if (!it) return null;
+    const r = { ok: true };
+    if (b.series !== undefined || b.reps !== undefined) {
+      const ya = (await data.q('SELECT * FROM plan_semanas WHERE item_id = ? AND semana = ? AND cuenta_id = ?',
+        [itemId, semana, cuentaId]))[0];
+      const series = b.series !== undefined ? textoLimpio(b.series, 10) || null : (ya ? ya.series : null);
+      const reps = b.reps !== undefined ? textoLimpio(b.reps, 15) || null : (ya ? ya.reps : null);
+      if (!series && !reps) { if (ya) await data.run('DELETE FROM plan_semanas WHERE id = ?', [ya.id]); }
+      else if (ya) await data.run('UPDATE plan_semanas SET series = ?, reps = ?, creado = ? WHERE id = ?',
+        [series, reps, ahora(), ya.id]);
+      else await data.run('INSERT INTO plan_semanas (id, cuenta_id, item_id, semana, series, reps, creado) VALUES (?,?,?,?,?,?,?)',
+        [uid(), cuentaId, itemId, semana, series, reps, ahora()]);
+      Object.assign(r, { series, reps });
+    }
+    if (b.objetivo !== undefined) r.objetivo = (await data.guardarNotaSemana(cuentaId, itemId, semana, b.objetivo)).texto;
+    return r;
+  },
+
+  // Copia series y reps de la semana "de" a la semana "a" (pisa lo que había en "a").
+  async copiarSemana(cuentaId, rutinaId, de, a) {
+    const rutina = await data.rutinaCompleta(cuentaId, rutinaId);
+    const filas = await data.planDe(cuentaId, rutina, de);
+    const ids = rutina.dias.flatMap(d => d.items.map(i => i.id));
+    for (const id of ids)
+      await data.run('DELETE FROM plan_semanas WHERE item_id = ? AND semana = ? AND cuenta_id = ?', [id, a, cuentaId]);
+    for (const f of filas)
+      await data.run('INSERT INTO plan_semanas (id, cuenta_id, item_id, semana, series, reps, creado) VALUES (?,?,?,?,?,?,?)',
+        [uid(), cuentaId, f.item_id, a, f.series, f.reps, ahora()]);
+    return { ok: true, copiados: filas.length };
+  },
+
+  // Todas las semanas de una rutina de un vistazo (para el entrenador).
+  async planGeneral(cuentaId, c, r) {
+    const rutina = await data.rutinaCompleta(cuentaId, r.id);
+    const k = relojDe(c, r);
+    const rutinas = await data.rutinasDe(cuentaId, c.id);
+    const actual = rutinas[0] && rutinas[0].id === r.id;
+    const ciclo = actual || k.programa ? k.ciclo : null;
+    const ultima = (await data.q('SELECT MAX(semana) AS s FROM series_log WHERE cuenta_id = ? AND rutina_id = ?',
+      [cuentaId, r.id]))[0];
+    return {
+      rutina, programa: k.programa, semanas_totales: Math.min(52, Math.max(actual || k.programa ? k.total : 4, Number(ultima.s || 0))),
+      semana_en_curso: actual || k.programa ? k.en_curso : null,
+      plan: await data.planDe(cuentaId, rutina),
+      objetivos: await data.q(
+        `SELECT n.item_id, n.semana, n.texto FROM notas_semana n
+           JOIN rutina_items i ON i.id = n.item_id AND i.cuenta_id = n.cuenta_id JOIN rutina_dias d ON d.id = i.dia_id
+          WHERE n.cuenta_id = ? AND d.rutina_id = ? AND (? IS NULL OR n.ciclo = ?)`, [cuentaId, r.id, ciclo, ciclo]),
+      indicaciones: await data.notasDia(cuentaId, r.id, null, ciclo)
+    };
+  },
+
   async semanaDeRutina(cuentaId, c, rutinaId, pedida) {
     const rutinas = await data.rutinasDe(cuentaId, c.id);
     const elegida = rutinaId ? rutinas.find(r => r.id === rutinaId) : rutinas[0];
     if (!elegida) return null;
     const actual = rutinas[0] && rutinas[0].id === elegida.id;
     const rutina = await data.rutinaCompleta(cuentaId, elegida.id);
-    const enCurso = semanaDe(c.inicio);
+    const k = relojDe(c, elegida);
+    // La actual y los programas por semanas tienen fecha: se sabe qué semana va.
+    const conReloj = actual || k.programa;
+    const enCurso = k.en_curso;
     const items = rutina.dias.flatMap(d => d.items);
-    const desde = actual ? desdeCiclo(c.inicio) : '0000-01-01';
+    const desde = conReloj ? desdeCiclo(k.inicio) : '0000-01-01';
     const conDatos = (await data.q(
       'SELECT DISTINCT semana FROM series_log WHERE cuenta_id = ? AND cliente_id = ? AND rutina_id = ? AND fecha >= ?',
       [cuentaId, c.id, elegida.id, desde])).map(f => Number(f.semana || 1)).sort((a, b) => a - b);
-    const total = Math.min(52, Math.max(
-      actual && c.vence && esFecha(c.vence) && esFecha(c.inicio) ? Math.ceil(diasEntre(c.inicio, c.vence) / 7) : 4,
-      actual ? enCurso : 0, conDatos.length ? conDatos[conDatos.length - 1] : 0));
+    const total = Math.min(52, Math.max(conReloj ? k.total : 4, conDatos.length ? conDatos[conDatos.length - 1] : 0));
     const semana = pedida == null
-      ? (actual ? Math.min(enCurso, total) : (conDatos[conDatos.length - 1] || 1))
+      ? (conReloj ? Math.min(enCurso, total) : (conDatos[conDatos.length - 1] || 1))
       : Math.max(1, Math.min(total, pedida));
+    aplicarSemana(rutina, await data.planDe(cuentaId, rutina, semana));
     return {
-      rutinas: rutinas.map(r => ({ id: r.id, nombre: r.nombre, inicio: r.inicio })),
-      rutina, actual, semana, semana_en_curso: actual ? enCurso : null, semanas_totales: total,
+      rutinas: rutinas.map(r => ({ id: r.id, nombre: r.nombre, inicio: r.inicio, semanas: r.semanas || null })),
+      rutina, actual, semana, semana_en_curso: conReloj ? enCurso : null, semanas_totales: total,
       semanas_con_datos: conDatos,
-      inicio_semana: actual ? inicioDeSemana(c.inicio, semana) : null,
+      programa: k.programa ? { semanas: k.total, arranque: k.inicio, terminado: k.terminado } : null,
+      inicio_semana: conReloj ? inicioDeSemana(k.inicio, semana) : null,
+      indicaciones: await data.notasDia(cuentaId, elegida.id, semana, conReloj ? k.ciclo : null),
       series: await data.q(
         `SELECT * FROM series_log WHERE cuenta_id = ? AND cliente_id = ? AND rutina_id = ? AND semana = ? AND fecha >= ?
           ORDER BY fecha, numero`, [cuentaId, c.id, elegida.id, semana, desde]),
@@ -2098,10 +2328,9 @@ Object.assign(data, {
       sesiones: await data.q(
         `SELECT * FROM sesiones WHERE cuenta_id = ? AND cliente_id = ? AND rutina_id = ? AND semana = ? AND fecha >= ?`,
         [cuentaId, c.id, elegida.id, semana, desde]),
-      // De la rutina actual, solo las notas de este ciclo; de una vieja, todas las que tenga.
-      notas: await data.notasDeLaSemana(cuentaId, c.id, elegida.id, semana,
-        actual ? (esFecha(c.inicio) ? c.inicio : '-') : null),
-      ultima_vez: actual ? await data.ultimaVez(cuentaId, c.id, items, inicioDeSemana(c.inicio, semana)) : {}
+      // De la rutina actual (o de un programa), solo las notas de su ciclo; de una vieja, todas las que tenga.
+      notas: await data.notasDeLaSemana(cuentaId, c.id, elegida.id, semana, conReloj ? k.ciclo : null),
+      ultima_vez: conReloj ? await data.ultimaVez(cuentaId, c.id, items, inicioDeSemana(k.inicio, semana)) : {}
     };
   }
 });
@@ -3059,12 +3288,83 @@ app.post('/api/clientes/:id/rutinas', auth, ruta(async (req, res) => {
   res.json(await data.crearRutina(req.cuentaId, req.params.id, req.body));
 }));
 
+// Nombre, y si es un programa por semanas: cuántas dura y desde qué día se cuentan.
 app.patch('/api/rutinas/:id', auth, ruta(async (req, res) => {
-  if (!String((req.body || {}).nombre || '').trim())
-    return res.status(400).json({ error: 'Poné un nombre a la rutina.' });
-  if (!await data.editarRutina(req.cuentaId, req.params.id, req.body))
+  const b = req.body || {}, cambios = {};
+  if (b.nombre !== undefined || (b.semanas === undefined && b.arranque === undefined)) {
+    if (!String(b.nombre || '').trim()) return res.status(400).json({ error: 'Poné un nombre a la rutina.' });
+    cambios.nombre = String(b.nombre).trim().slice(0, 120);
+  }
+  if (b.semanas !== undefined) {
+    if (b.semanas === null || b.semanas === '' || b.semanas === 0) cambios.semanas = null;
+    else {
+      const n = numeroEn(b.semanas, 1, SEMANAS_MAX);
+      if (n === null || !Number.isInteger(n))
+        return res.status(400).json({ error: `La rutina puede durar de 1 a ${SEMANAS_MAX} semanas.` });
+      cambios.semanas = n;
+    }
+  }
+  if (b.arranque !== undefined) {
+    if (!esFecha(b.arranque)) return res.status(400).json({ error: 'Elegí el día en que arranca la semana 1.' });
+    cambios.arranque = b.arranque;
+  }
+  if (!await data.editarRutina(req.cuentaId, req.params.id, cambios))
     return res.status(404).json({ error: 'No encontramos esa rutina.' });
   res.json({ ok: true });
+}));
+
+// La rutina de un alumno de esta cuenta, para las rutas de planificación.
+async function rutinaDeLaCuenta(req, res) {
+  const r = (await data.q('SELECT * FROM rutinas WHERE id = ? AND cuenta_id = ?', [String(req.params.id), req.cuentaId]))[0];
+  const c = r ? await data.cliente(req.cuentaId, r.cliente_id) : null;
+  if (!r || !c) { res.status(404).json({ error: 'No encontramos esa rutina.' }); return null; }
+  return { r, c };
+}
+const semanaDelPedido = v => { const n = numeroEn(v, 1, 52); return n !== null && Number.isInteger(n) ? n : null; };
+
+// Vista general: todas las semanas de la rutina con series, reps, objetivos e indicaciones.
+app.get('/api/rutinas/:id/plan', auth, ruta(async (req, res) => {
+  const x = await rutinaDeLaCuenta(req, res);
+  if (!x) return;
+  res.json(await data.planGeneral(req.cuentaId, x.c, x.r));
+}));
+
+// Series, reps y objetivo de un ejercicio en una semana. Vacío = lo de la rutina.
+app.put('/api/items/:id/semana/:semana', auth, ruta(async (req, res) => {
+  const s = semanaDelPedido(req.params.semana);
+  if (s === null) return res.status(400).json({ error: 'Esa semana no es válida.' });
+  const b = req.body || {};
+  if (b.series !== undefined && String(b.series || '').length > 10)
+    return res.status(400).json({ error: 'Las series pueden tener hasta 10 caracteres (ej: 4).' });
+  if (b.reps !== undefined && String(b.reps || '').length > 15)
+    return res.status(400).json({ error: 'Las repeticiones pueden tener hasta 15 caracteres (ej: 8-10).' });
+  if (b.objetivo !== undefined && String(b.objetivo || '').length > 500)
+    return res.status(400).json({ error: 'El objetivo puede tener hasta 500 caracteres.' });
+  const r = await data.guardarPlanSemana(req.cuentaId, req.params.id, s, b);
+  if (!r) return res.status(404).json({ error: 'No encontramos ese ejercicio.' });
+  res.json(r);
+}));
+
+// Indicación para toda la semana (sin dia_id) o para un día de esa semana.
+app.put('/api/rutinas/:id/indicacion/:semana', auth, ruta(async (req, res) => {
+  const x = await rutinaDeLaCuenta(req, res);
+  if (!x) return;
+  const s = semanaDelPedido(req.params.semana);
+  if (s === null) return res.status(400).json({ error: 'Esa semana no es válida.' });
+  const { dia_id, texto } = req.body || {};
+  if (String(texto || '').length > 1000) return res.status(400).json({ error: 'La indicación puede tener hasta 1000 caracteres.' });
+  const r = await data.guardarNotaDia(req.cuentaId, x.c, x.r, dia_id || '', s, texto);
+  if (!r) return res.status(404).json({ error: 'No encontramos ese día en la rutina.' });
+  res.json(r);
+}));
+
+// Copia las series y reps de una semana a otra (los objetivos no: son de cada semana).
+app.post('/api/rutinas/:id/plan/copiar', auth, ruta(async (req, res) => {
+  const x = await rutinaDeLaCuenta(req, res);
+  if (!x) return;
+  const de = semanaDelPedido((req.body || {}).de), a = semanaDelPedido((req.body || {}).a);
+  if (de === null || a === null || de === a) return res.status(400).json({ error: 'Elegí dos semanas distintas.' });
+  res.json(await data.copiarSemana(req.cuentaId, x.r.id, de, a));
 }));
 
 app.delete('/api/rutinas/:id', auth, ruta(async (req, res) => {
@@ -3421,6 +3721,14 @@ app.post('/api/clientes/:id/indicaciones', auth, ruta(async (req, res) => {
   res.json(r);
 }));
 
+// Sacarla: el alumno deja de verla, pero sigue en "Ver anteriores".
+app.post('/api/indicaciones/:id/quitar', auth, ruta(async (req, res) => {
+  if (!await data.quitarIndicacion(req.cuentaId, req.params.id))
+    return res.status(404).json({ error: 'No encontramos esa indicación.' });
+  res.json({ ok: true });
+}));
+
+// Borrarla del todo (también del historial).
 app.delete('/api/indicaciones/:id', auth, ruta(async (req, res) => {
   await data.borrarIndicacion(req.cuentaId, req.params.id);
   res.json({ ok: true });
@@ -3535,7 +3843,8 @@ app.delete('/api/admin/cuentas/:id', auth, soloAdmin, ruta(async (req, res) => {
                    'plantilla_items', 'plantilla_dias', 'plantillas', 'turnos', 'clientes',
                    'ejercicios', 'grupos', 'mensajes', 'asistencias', 'observaciones', 'indicaciones',
                    'pagos', 'recuperaciones', 'sesiones', 'notas_semana', 'cuestionario_base', 'cuestionarios',
-                   'cuestionario_envios', 'documento_partes', 'documento_vistas', 'documentos'])
+                   'cuestionario_envios', 'documento_partes', 'documento_vistas', 'documentos',
+                   'plan_semanas', 'notas_dia'])
     await data.run(`DELETE FROM ${t} WHERE cuenta_id = ?`, [id]);
   await data.run('DELETE FROM cuentas WHERE id = ?', [id]);
   res.json({ ok: true });
@@ -3654,7 +3963,7 @@ app.get('/api/exportar', auth, ruta(async (req, res) => {
       WHERE t.cuenta_id = ? ORDER BY t.dia_semana, t.hora`, [id]);
   const registros = await data.q(
     `SELECT c.nombre AS alumno, s.fecha, s.semana, d.nombre AS dia, e.nombre AS ejercicio,
-            s.numero, s.kg, s.reps
+            s.numero, s.kg, s.reps, s.rir
        FROM series_log s
        JOIN clientes c ON c.id = s.cliente_id
        JOIN ejercicios e ON e.id = s.ejercicio_id
@@ -3669,7 +3978,7 @@ app.get('/api/exportar', auth, ruta(async (req, res) => {
        FROM pagos p JOIN clientes c ON c.id = p.cliente_id
       WHERE p.cuenta_id = ? ORDER BY p.fecha DESC`, [id]);
   const sesiones = await data.q(
-    `SELECT c.nombre AS alumno, s.fecha, s.semana, d.nombre AS dia, s.esfuerzo, s.duracion AS minutos, s.nota
+    `SELECT c.nombre AS alumno, s.fecha, s.semana, d.nombre AS dia, s.esfuerzo, s.sensacion, s.duracion AS minutos, s.nota
        FROM sesiones s JOIN clientes c ON c.id = s.cliente_id
        LEFT JOIN rutina_dias d ON d.id = s.dia_id
       WHERE s.cuenta_id = ? ORDER BY s.fecha DESC`, [id]);
@@ -3727,6 +4036,25 @@ async function enviarLogo(res, cuentaId) {
             'Content-Disposition': 'inline; filename="logo"', 'Content-Security-Policy': "default-src 'none'" });
   res.send(Buffer.from(f.marca_logo, 'base64'));
 }
+
+/* ---------- cómo le pagan los alumnos ----------
+   El link de pago (Mercado Pago u otro) y el alias para transferir. El alumno los ve
+   en su app: al arrancar, para el primer pago, y cuando se le está por vencer el plan. */
+const ALIAS_OK = /^[A-Za-z0-9.\-]{6,30}$/;
+app.get('/api/cobro', auth, ruta(async (req, res) =>
+  res.json({ link: req.cuenta.cobro_link || null, alias: req.cuenta.cobro_alias || null })));
+
+app.put('/api/cobro', auth, ruta(async (req, res) => {
+  const b = req.body || {};
+  const l = linkSeguro(b.link);
+  if (l && l.invalido) return res.status(400).json({ error: 'Ese link de pago no es válido. Copialo entero (empieza con https://).' });
+  const alias = String(b.alias || '').trim();
+  if (alias && !ALIAS_OK.test(alias))
+    return res.status(400).json({ error: 'El alias tiene de 6 a 30 letras, números, puntos o guiones (o pegá tu CBU/CVU).' });
+  await data.run('UPDATE cuentas SET cobro_link = ?, cobro_alias = ? WHERE id = ?',
+    [l ? l.url : null, alias || null, req.cuentaId]);
+  res.json({ link: l ? l.url : null, alias: alias || null });
+}));
 
 app.get('/api/marca', auth, ruta(async (req, res) =>
   res.json(Object.assign({ permitido: marcaVisible(req.cuenta) }, datosMarca(req.cuenta)))));
@@ -4060,6 +4388,12 @@ async function alumnoDelLink(req, res) {
   return c;
 }
 
+// La semana que está haciendo y desde cuándo se cuenta, según el reloj de su rutina actual.
+async function semanaActual(c) {
+  const k = await data.relojActual(c);
+  return [k.en_curso, k.inicio];
+}
+
 // Cuánto le falta al plan. Lo usa el alumno para ver el aviso de pago.
 const estadoDelPlan = c => {
   if (!c.vence || !esFecha(c.vence)) return { vence: null, dias_para_vencer: null };
@@ -4070,13 +4404,20 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
   const c = await alumnoDelLink(req, res);
   if (!c) return;
   const rutinas = await data.rutinasDe(c.cuenta_id, c.id);
-  const enCurso = semanaDe(c.inicio);
+  // Las semanas se cuentan con el reloj de su rutina (un programa de 12 semanas no se corta al renovar).
+  const k = relojDe(c, rutinas[0]);
+  const enCurso = k.en_curso;
   // Puede mirar semanas pasadas y las que vienen; por defecto cae en la que está entrenando.
   const pedida = numeroEn(req.query.semana, 1, 52);
-  const semana = pedida === null ? enCurso : pedida;
+  const semana = pedida === null ? enCurso : Math.floor(pedida);
   const indicacion = await data.indicacionActiva(c.cuenta_id, c.id);
   const seguimiento = await data.seguimientoDe(c.cuenta_id, c.id);
   const rutina = rutinas[0] ? await data.rutinaCompleta(c.cuenta_id, rutinas[0].id) : null;
+  if (rutina) aplicarSemana(rutina, await data.planDe(c.cuenta_id, rutina, semana));
+  const cta = await data.cuenta(c.cuenta_id);
+  const pagos = Number((await data.q('SELECT COUNT(*) AS n FROM pagos WHERE cuenta_id = ? AND cliente_id = ?',
+    [c.cuenta_id, c.id]))[0].n);
+  const alta = String(c.creado || '').slice(0, 10);
   const q = await data.cuestionarioDe(c.cuenta_id, c.id);
   const hoyCorporal = (await data.q('SELECT peso, cintura, cuello FROM seguimiento WHERE cliente_id = ? AND fecha = ?',
     [c.id, hoy()]))[0] || null;
@@ -4085,27 +4426,29 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
     inicio: c.inicio,
     semana,
     semana_en_curso: enCurso,
-    // Hasta dónde puede mirar hacia adelante: las semanas que tiene el ciclo actual.
-    semanas_totales: Math.max(
-      c.vence && esFecha(c.vence) && c.inicio ? Math.ceil(diasEntre(c.inicio, c.vence) / 7) : 4, enCurso),
+    // Hasta dónde puede mirar hacia adelante: las semanas del programa o del ciclo actual.
+    semanas_totales: Math.max(k.total, enCurso),
+    programa: k.programa ? { semanas: k.total, terminado: k.terminado } : null,
     ...estadoDelPlan(c),
-    // La marca del profe, si su plan la incluye.
-    marca: await (async () => {
-      const cta = await data.cuenta(c.cuenta_id);
-      // Sin nada configurado, el alumno ve la cabecera normal de SmartTrainner.
-      const tiene = cta && (cta.marca_nombre || cta.marca_color || cta.marca_logo_tipo);
-      return marcaVisible(cta) && tiene ? datosMarca(cta) : null;
-    })(),
+    // La marca del profe, si su plan la incluye. Sin nada configurado, ve la cabecera normal.
+    marca: cta && (cta.marca_nombre || cta.marca_color || cta.marca_logo_tipo) && marcaVisible(cta) ? datosMarca(cta) : null,
+    // Cómo pagarle al profe. primer_pago: alumno nuevo que todavía no pagó nunca.
+    cobro: cta && (cta.cobro_link || cta.cobro_alias) ? {
+      link: cta.cobro_link || null, alias: cta.cobro_alias || null,
+      primer_pago: pagos === 0 && (!rutina || (esFecha(alta) && diasEntre(alta, hoy()) <= 30))
+    } : null,
     rutina,
     // La planilla arranca limpia cada semana, pero lo anterior queda en el historial.
-    series: await data.seriesDeLaSemana(c.cuenta_id, c.id, semana, c.inicio),
-    observaciones: await data.observacionesDeLaSemana(c.cuenta_id, c.id, semana, c.inicio),
-    sesiones: await data.sesionesDeLaSemana(c.cuenta_id, c.id, semana, c.inicio),
-    // Las notas que le dejó el profe para esta semana, debajo de cada ejercicio.
-    notas: rutina ? await data.notasDeLaSemana(c.cuenta_id, c.id, rutina.id, semana, esFecha(c.inicio) ? c.inicio : '-') : [],
-    // Lo que hizo la última vez en cada ejercicio, como guía para la semana que está haciendo.
-    ultima_vez: rutina && semana === enCurso
-      ? await data.ultimaVez(c.cuenta_id, c.id, rutina.dias.flatMap(d => d.items), inicioDeSemana(c.inicio, semana)) : {},
+    series: await data.seriesDeLaSemana(c.cuenta_id, c.id, semana, k.inicio),
+    observaciones: await data.observacionesDeLaSemana(c.cuenta_id, c.id, semana, k.inicio),
+    sesiones: await data.sesionesDeLaSemana(c.cuenta_id, c.id, semana, k.inicio),
+    // Las notas que le dejó el profe para esta semana: debajo de cada ejercicio (objetivo),
+    // para toda la semana y para cada día.
+    notas: rutina ? await data.notasDeLaSemana(c.cuenta_id, c.id, rutina.id, semana, k.ciclo) : [],
+    indicaciones_semana: rutina ? await data.notasDia(c.cuenta_id, rutina.id, semana, k.ciclo) : [],
+    // Lo que hizo la última vez en cada ejercicio, como guía para la semana que mira.
+    ultima_vez: rutina
+      ? await data.ultimaVez(c.cuenta_id, c.id, rutina.dias.flatMap(d => d.items), inicioDeSemana(k.inicio, semana)) : {},
     indicacion: indicacion || null,
     peso_hoy: (seguimiento.find(x => x.fecha === hoy()) || {}).peso || null,
     registro_hoy: hoyCorporal,
@@ -4227,25 +4570,27 @@ app.post('/api/alumno/:token/series', ruta(async (req, res) => {
   if (!c) return;
   if (!limitar('serie:' + req.params.token, 300, 60))
     return res.status(429).json({ error: 'Anotaste muchísimas series seguidas. Esperá un momento.' });
-  const { item_id, ejercicio_id, numero, kg, reps } = req.body || {};
+  const { item_id, ejercicio_id, numero, kg, reps, rir } = req.body || {};
   if (!item_id && !ejercicio_id)
     return res.status(400).json({ error: 'No sabemos de qué ejercicio es esta serie.' });
+  if (rir != null && rir !== '' && !RIRS.includes(rir))
+    return res.status(400).json({ error: 'Elegí la intensidad de la lista (RIR 3-2, 2-1, 1-0 o fallo).' });
   const pesoOk = numeroEn(decimal(kg), ...RANGOS.kg), repsOk = numeroEn(reps, ...RANGOS.reps);
   if (pesoOk === null || repsOk === null)
     return res.status(400).json({ error: 'Revisá el peso y las repeticiones: hay algo raro en esos números.' });
   const nOk = numero == null ? null : numeroEn(numero, 1, 20);
   if (numero != null && nOk === null)
     return res.status(400).json({ error: 'Ese número de serie no es válido.' });
-  const r = await data.registrarSerie(c, { item_id, ejercicio_id, numero: nOk, kg: pesoOk, reps: repsOk });
+  const r = await data.registrarSerie(c, { item_id, ejercicio_id, numero: nOk, kg: pesoOk, reps: repsOk, rir: rir || null });
   if (!r) return res.status(404).json({ error: 'No encontramos ese ejercicio en tu rutina.' });
-  res.json({ series: await data.seriesDeLaSemana(c.cuenta_id, c.id, semanaDe(c.inicio), c.inicio) });
+  res.json({ series: await data.seriesDeLaSemana(c.cuenta_id, c.id, ...(await semanaActual(c))) });
 }));
 
 app.delete('/api/alumno/:token/series/:id', ruta(async (req, res) => {
   const c = await alumnoDelLink(req, res);
   if (!c) return;
   await data.borrarSerie(c.cuenta_id, c.id, req.params.id);
-  res.json({ series: await data.seriesDeLaSemana(c.cuenta_id, c.id, semanaDe(c.inicio), c.inicio) });
+  res.json({ series: await data.seriesDeLaSemana(c.cuenta_id, c.id, ...(await semanaActual(c))) });
 }));
 
 app.post('/api/alumno/:token/observacion', ruta(async (req, res) => {
@@ -4260,7 +4605,7 @@ app.post('/api/alumno/:token/observacion', ruta(async (req, res) => {
     return res.status(400).json({ error: 'La observación es muy larga. Contala en menos palabras.' });
   const r = await data.guardarObservacion(c, { item_id, ejercicio_id, texto });
   if (!r) return res.status(404).json({ error: 'No encontramos ese ejercicio en tu rutina.' });
-  res.json({ observaciones: await data.observacionesDeLaSemana(c.cuenta_id, c.id, semanaDe(c.inicio), c.inicio) });
+  res.json({ observaciones: await data.observacionesDeLaSemana(c.cuenta_id, c.id, ...(await semanaActual(c))) });
 }));
 
 // El alumno termina el entrenamiento del día y cuenta cómo le fue.
@@ -4269,19 +4614,27 @@ app.post('/api/alumno/:token/sesion', ruta(async (req, res) => {
   if (!c) return;
   if (!limitar('ses:' + req.params.token, 60, 60))
     return res.status(429).json({ error: 'Cerraste el entrenamiento muchas veces seguidas. Esperá un momento.' });
-  const { dia_id, esfuerzo, nota, duracion } = req.body || {};
+  const b = req.body || {};
+  const { dia_id, esfuerzo, nota, duracion, sensacion } = b;
   if (!dia_id) return res.status(400).json({ error: 'No sabemos qué día de la rutina terminaste.' });
   const esf = esfuerzo == null || esfuerzo === '' ? null : numeroEn(esfuerzo, 1, 10);
   if (esfuerzo != null && esfuerzo !== '' && (esf === null || !Number.isInteger(esf)))
     return res.status(400).json({ error: 'El esfuerzo va del 1 al 10.' });
   const texto = String(nota || '').trim();
   if (texto.length > 500) return res.status(400).json({ error: 'El comentario es muy largo. Contalo en menos palabras.' });
+  if (sensacion != null && sensacion !== '' && !SENSACIONES.includes(sensacion))
+    return res.status(400).json({ error: 'Elegí cómo te fue de la lista.' });
   // La duración la mide el celular; si viene algo raro, no se guarda.
   const minutos = numeroEn(duracion, 0, 600);
-  const r = await data.terminarSesion(c, { dia_id, esfuerzo: esf, nota: texto || null,
-    duracion: minutos === null ? null : Math.round(minutos) });
+  // Solo se toca lo que vino: elegir la sensación del día no borra el esfuerzo que ya había puesto.
+  const v = {};
+  if ('esfuerzo' in b) v.esfuerzo = esf;
+  if ('nota' in b) v.nota = texto || null;
+  if ('duracion' in b) v.duracion = minutos === null ? null : Math.round(minutos);
+  if ('sensacion' in b) v.sensacion = sensacion || null;
+  const r = await data.terminarSesion(c, { dia_id, ...v });
   if (!r) return res.status(404).json({ error: 'No encontramos ese día en tu rutina.' });
-  res.json({ sesiones: await data.sesionesDeLaSemana(c.cuenta_id, c.id, semanaDe(c.inicio), c.inicio) });
+  res.json({ sesiones: await data.sesionesDeLaSemana(c.cuenta_id, c.id, ...(await semanaActual(c))) });
 }));
 
 app.post('/api/alumno/:token/indicacion-leida', ruta(async (req, res) => {
