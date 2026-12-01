@@ -35,7 +35,7 @@ node pruebas-negocio.js    # cobros, pantalla Hoy, reportes, app instalable (toc
 node pruebas-entreno.js    # prescripción (descanso, RPE, tempo, superseries) y modo entrenando
 node pruebas-seguimiento.js  # orden de registros, notas por semana, "la última vez", registro corporal, cuestionario y PDFs
 node pruebas-semanas.js    # programa por semanas, series/reps/objetivo por semana, RIR, sensaciones, indicaciones y cobro (toca la base directo)
-node pruebas-progreso.js   # tope de series del alumno, ordenar días, fotos de progreso, primer pago y borrar pagos (toca la base directo)
+node pruebas-progreso.js   # tope de series del alumno, ordenar días, fotos de progreso, primer pago que cubre el mes y borrar pagos (toca la base directo)
 ```
 
 En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $env:PORT=3210; npm start`. Antes de cada cambio en el backend, correr las ocho, con la base de prueba borrada antes (`test.db*`): `pruebas.js` cuenta cuentas y alumnos y falla sobre una base usada. `pruebas-seguridad.js` firma sesiones con `JWT_SECRET`: tiene que ser el mismo que usa el servidor.
@@ -66,7 +66,7 @@ En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $en
 - Ordenar días: `PATCH /api/rutinas/:id/dias/orden` y `/api/plantillas/:id/dias/orden` con `{ ids }` (todos los días, una vez cada uno). El `dia_sugerido` queda en su lugar (el 1° sigue siendo el lunes) y los nombres "Día N ..." se renumeran (`ordenarDias`; el frontend repite la regla en `renumerarDia`). Agregar un día usa `MAX(orden) + 1`.
 - Fotos de progreso: tabla `fotos` (BLOB `datos` + `miniatura`, `pose` frente/perfil/espalda/otra, `fecha`, `origen` alumno/entrenador). El frontend las comprime antes de subir (JPEG 1600 px + miniatura 360 px, `subirFoto`). El cuerpo es miniatura + foto crudas, con `X-Miniatura` (largo de la miniatura), `X-Pose` y `X-Fecha`; se valida el contenido (JPEG/PNG/WebP), máx. 2 MB, 8 por día y 300 por alumno. Se sirven con `no-store` por `/api/alumno/:token/fotos/:id` y `/api/clientes/:id/fotos/:id` (`?mini=1` = miniatura). El service worker no las guarda.
 - Indicaciones: `POST /api/indicaciones/:id/quitar` (el alumno deja de verla, queda en el historial con `quitada`); `DELETE` la borra del todo.
-- Cobro: `cuentas.cobro_link` y `cobro_alias` (`GET/PUT /api/cobro`, en Configuración). El alumno recibe `cobro` con `primer_pago` (sin pagos anotados y alta reciente o sin rutina) y ve las formas de pago al arrancar y cuando se le vence el plan.
+- Cobro: `cuentas.cobro_link` y `cobro_alias` (`GET/PUT /api/cobro`, en Configuración). El alumno recibe `cobro` (link y alias) y `aviso_pago`: el cartel de pago (`AvisoPago`, con las formas de pago) sale **solo** con 3 días o menos para vencer o con el plan vencido (`DIAS_AVISO_PAGO`), también en la pantalla del cuestionario. No hay cartel por ser alumno nuevo o no tener pagos. En el Perfil siempre ve "Cómo pagar tu plan".
 - Recordatorios: el frontend arma links `wa.me` con el texto escrito (`MENSAJE`, `numeroWhatsApp` normaliza teléfonos argentinos). No hay envío automático ni API de WhatsApp.
 
 ## Seguridad (no romper)

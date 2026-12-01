@@ -4510,6 +4510,8 @@ const estadoDelPlan = c => {
   if (!c.vence || !esFecha(c.vence)) return { vence: null, dias_para_vencer: null };
   return { vence: c.vence, dias_para_vencer: diasEntre(hoy(), c.vence) };
 };
+const DIAS_AVISO_PAGO = 3;
+const avisoDePago = c => { const d = estadoDelPlan(c).dias_para_vencer; return d !== null && d <= DIAS_AVISO_PAGO; };
 
 app.get('/api/alumno/:token', ruta(async (req, res) => {
   const c = await alumnoDelLink(req, res);
@@ -4526,9 +4528,6 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
   const rutina = rutinas[0] ? await data.rutinaCompleta(c.cuenta_id, rutinas[0].id) : null;
   if (rutina) aplicarSemana(rutina, await data.planDe(c.cuenta_id, rutina, semana));
   const cta = await data.cuenta(c.cuenta_id);
-  const pagos = Number((await data.q('SELECT COUNT(*) AS n FROM pagos WHERE cuenta_id = ? AND cliente_id = ?',
-    [c.cuenta_id, c.id]))[0].n);
-  const alta = String(c.creado || '').slice(0, 10);
   const q = await data.cuestionarioDe(c.cuenta_id, c.id);
   const hoyCorporal = (await data.q('SELECT peso, cintura, cuello FROM seguimiento WHERE cliente_id = ? AND fecha = ?',
     [c.id, hoy()]))[0] || null;
@@ -4541,13 +4540,12 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
     semanas_totales: Math.max(k.total, enCurso),
     programa: k.programa ? { semanas: k.total, terminado: k.terminado } : null,
     ...estadoDelPlan(c),
+    // El cartel de pago sale solo cuando faltan 3 días o menos, o si el plan ya venció.
+    aviso_pago: avisoDePago(c),
     // La marca del profe, si su plan la incluye. Sin nada configurado, ve la cabecera normal.
     marca: cta && (cta.marca_nombre || cta.marca_color || cta.marca_logo_tipo) && marcaVisible(cta) ? datosMarca(cta) : null,
-    // Cómo pagarle al profe. primer_pago: alumno nuevo que todavía no pagó nunca.
-    cobro: cta && (cta.cobro_link || cta.cobro_alias) ? {
-      link: cta.cobro_link || null, alias: cta.cobro_alias || null,
-      primer_pago: pagos === 0 && (!rutina || (esFecha(alta) && diasEntre(alta, hoy()) <= 30))
-    } : null,
+    // Cómo pagarle al profe (link y alias). Lo ve en el cartel de pago y en su perfil.
+    cobro: cta && (cta.cobro_link || cta.cobro_alias) ? { link: cta.cobro_link || null, alias: cta.cobro_alias || null } : null,
     rutina,
     // La planilla arranca limpia cada semana, pero lo anterior queda en el historial.
     series: await data.seriesDeLaSemana(c.cuenta_id, c.id, semana, k.inicio),

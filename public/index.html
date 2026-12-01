@@ -863,8 +863,6 @@
   .grilla-plan .presc.base{color:var(--gris);font-weight:600}
   .grilla-plan .obj{display:block;font-size:12px;color:var(--acento-texto);margin-top:2px}
   .grilla-plan th.ahora,.grilla-plan td.ahora{background:var(--suave)}
-  .pago-card{background:var(--suave);border:2px solid var(--acento);border-radius:var(--r);padding:16px;margin-bottom:14px}
-  .pago-card h3{font-size:15.5px;text-transform:uppercase;letter-spacing:.02em;line-height:1.3}
   .formas-pago{display:grid;gap:10px;margin-top:12px}
   .formas-pago .forma{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--hoja);border:1px solid var(--borde);border-radius:var(--r-chico);padding:10px 12px}
   .formas-pago .forma .que{min-width:0}
@@ -6617,11 +6615,20 @@ function FormasDePago({ cobro }) {
   </div>);
 }
 
-// Primer pago de un alumno nuevo: lo primero que ve, junto con el cuestionario.
-function PrimerPago({ cobro }) {
-  return (<div className="pago-card" role="alert">
-    <h3>Concretá tu pago así puedo empezar a diseñar tu entrenamiento</h3>
-    <FormasDePago cobro={cobro} />
+// El cartel de pago: solo cuando faltan 3 días o menos, o si el plan ya venció (aviso_pago lo decide el servidor).
+function AvisoPago({ d }) {
+  if (!d.aviso_pago || d.dias_para_vencer == null) return null;
+  const n = d.dias_para_vencer;
+  return (<div className="recordatorio" role="alert">
+    <h3>{n < 0 ? 'Tu plan está vencido' : n === 0 ? 'Tu plan vence hoy' : 'Tu plan está por vencer'}</h3>
+    <p className="suave">
+      {n < 0
+        ? 'Venció el ' + fmtLargo(d.vence) + '. Abonale a tu profe para renovarlo.'
+        : n === 0
+          ? 'Recordá abonarle a tu profe para seguir entrenando sin cortes.'
+          : 'Vence el ' + fmtLargo(d.vence) + ' (en ' + n + (n === 1 ? ' día' : ' días') + '). Recordá abonarle a tu profe para seguir sin cortes.'}
+    </p>
+    {d.cobro && <FormasDePago cobro={d.cobro} />}
   </div>);
 }
 
@@ -6775,7 +6782,6 @@ function VistaAlumno({ token }) {
   const cuestAbierto = ['pendiente', 'en_progreso', 'actualizacion'].includes(cuest.estado);
   const bloqueado = cuestAbierto && cuest.obligatorio;
   const cobro = d.cobro;
-  const primerPago = cobro && cobro.primer_pago;
   // Indicaciones del profe para la semana que mira: la de toda la semana ('') y la de cada día.
   const indicacionDe = diaId => ((d.indicaciones_semana || []).find(x => x.dia_id === diaId) || {}).texto || '';
   const yaVio = tipo => setD(prev => prev && prev.documentos && prev.documentos[tipo]
@@ -6799,7 +6805,7 @@ function VistaAlumno({ token }) {
   if (bloqueado || seccion === 'cuestionario') return (<div>
     {cabecera}
     <div className="wrap angosto">
-      {primerPago && <div style={{ marginTop: 14 }}><PrimerPago cobro={cobro} /></div>}
+      {d.aviso_pago && <div style={{ marginTop: 14 }}><AvisoPago d={d} /></div>}
       <CuestionarioAlumno token={token} obligatorio={bloqueado}
         irAGuia={docs.guia ? () => { cargar(); irA('guia'); } : null}
         alTerminar={() => { cargar(); irA('inicio'); }} salir={bloqueado ? null : () => irA('inicio')} />
@@ -6859,8 +6865,6 @@ function VistaAlumno({ token }) {
   else contenido = (<div>
       <h2>Hola, {(d.nombre || '').split(' ')[0]}</h2>
 
-      {primerPago && <div style={{ marginTop: 12 }}><PrimerPago cobro={cobro} /></div>}
-
       <div style={{ marginTop: 12 }}>
         <AvisoInstalar clave={'st_instalar_' + token} titulo="Tené tu rutina a mano"
           texto="Instalala en tu celular: se abre con un toque y la ves aunque no tengas señal." />
@@ -6887,20 +6891,7 @@ function VistaAlumno({ token }) {
           <button className="btn chico" style={{ marginTop: 12 }} onClick={() => irA('guia')}>Leer la guía</button>
         </div>}
 
-      {!primerPago && d.dias_para_vencer !== null && d.dias_para_vencer !== undefined && d.dias_para_vencer <= 3 &&
-        <div className="recordatorio" role="alert">
-          <h3>{d.dias_para_vencer < 0 ? 'Tu plan está vencido'
-            : d.dias_para_vencer === 0 ? 'Tu plan vence hoy' : 'Tu plan está por vencer'}</h3>
-          <p className="suave">
-            {d.dias_para_vencer < 0
-              ? 'Venció el ' + fmtLargo(d.vence) + '. Abonale a tu profe para renovarlo.'
-              : d.dias_para_vencer === 0
-                ? 'Recordá abonarle a tu profe para seguir entrenando sin cortes.'
-                : 'Vence el ' + fmtLargo(d.vence) + ' (en ' + d.dias_para_vencer +
-                  (d.dias_para_vencer === 1 ? ' día' : ' días') + '). Recordá abonarle a tu profe para seguir sin cortes.'}
-          </p>
-          {cobro && <FormasDePago cobro={cobro} />}
-        </div>}
+      <AvisoPago d={d} />
 
       {d.indicacion &&
         <div className="indicacion">

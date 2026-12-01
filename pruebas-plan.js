@@ -146,15 +146,19 @@ const vista = async id => {
   const tok = (await db.execute({ sql: 'SELECT token FROM clientes WHERE id = ?', args: [id] })).rows[0].token;
   return call('/alumno/' + tok);
 };
-for (const [dias, nombre] of [[3, 'a 3 días'], [1, 'a 1 día'], [0, 'el día que vence'], [-2, 'vencido'], [10, 'a 10 días']]) {
+for (const [dias, nombre] of [[3, 'a 3 días'], [1, 'a 1 día'], [0, 'el día que vence'], [-2, 'vencido'], [-40, 'vencido hace mucho'],
+                              [4, 'a 4 días'], [10, 'a 10 días'], [25, 'a 25 días']]) {
   const v = mover(hoy(), dias);
   await db.execute({ sql: 'UPDATE clientes SET vence = ? WHERE id = ?', args: [v, lejos.data.id] });
   const x = await vista(lejos.data.id);
   check('el alumno recibe los días que faltan ' + nombre, x.data.dias_para_vencer === dias && x.data.vence === v,
     JSON.stringify({ d: x.data.dias_para_vencer, v: x.data.vence }));
+  check((dias <= 3 ? 've el cartel de pago ' : 'no ve el cartel de pago ') + nombre, x.data.aviso_pago === (dias <= 3));
 }
+await db.execute({ sql: 'UPDATE clientes SET vence = NULL WHERE id = ?', args: [lejos.data.id] });
+check('sin vencimiento no hay cartel de pago', (await vista(lejos.data.id)).data.aviso_pago === false);
 const html = fs.readFileSync(__dirname + '/public/index.html', 'utf8');
-check('la vista del alumno muestra el aviso con 3 días o menos', /d\.dias_para_vencer <= 3/.test(html));
+check('la vista del alumno muestra el cartel según aviso_pago', /d\.aviso_pago/.test(html));
 check('el aviso le pide abonar', /Recordá abonarle a tu profe/.test(html));
 
 console.log('\n== SEMANAS DEL CICLO NUEVO ==');
