@@ -146,6 +146,11 @@ const vista = async id => {
   const tok = (await db.execute({ sql: 'SELECT token FROM clientes WHERE id = ?', args: [id] })).rows[0].token;
   return call('/alumno/' + tok);
 };
+check('sin ningún pago registrado, ve el cartel de primer pago', (await vista(lejos.data.id)).data.primer_pago === true);
+// Desde que tiene un pago registrado, el cartel depende de cuánto le falta.
+await db.execute({ sql: `INSERT INTO pagos (id, cuenta_id, cliente_id, fecha, monto, creado)
+                          SELECT 'p-' || id, cuenta_id, id, '2019-01-05', 1, '2019-01-05T12:00:00Z' FROM clientes WHERE id = ?`,
+  args: [lejos.data.id] });
 for (const [dias, nombre] of [[3, 'a 3 días'], [1, 'a 1 día'], [0, 'el día que vence'], [-2, 'vencido'], [-40, 'vencido hace mucho'],
                               [4, 'a 4 días'], [10, 'a 10 días'], [25, 'a 25 días']]) {
   const v = mover(hoy(), dias);

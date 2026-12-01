@@ -250,12 +250,15 @@ check('se guardan el link y el alias', c.link === 'https://mpago.li/28Jn4iz' && 
 const al3 = (await call('/clientes', { method: 'POST', token: pt, body: { nombre: 'Nuevo Sin Pagar' } })).data;
 let a3 = (await call('/alumno/' + al3.token)).data;
 check('el alumno nuevo ve las formas de pago', a3.cobro && a3.cobro.link === 'https://mpago.li/28Jn4iz' && a3.cobro.alias === 'mtizon.mp');
-// El cartel de pago sale solo con 3 días o menos para vencer, o vencido; no por ser nuevo o no tener pagos.
-check('un alumno nuevo sin pagos, con el mes por delante, no ve el cartel de pago', a3.aviso_pago === false && a3.cobro.primer_pago === undefined);
+// Hasta que el profe le registra el primer pago, el cartel sale siempre; después, solo a 3 días o vencido.
+check('un alumno nuevo sin pagos ve el cartel de primer pago', a3.primer_pago === true && a3.aviso_pago === true && a3.dias_para_vencer > 3);
 check('aunque tenga el cuestionario pendiente', a3.cuestionario.estado === 'pendiente');
+await call('/clientes/' + al3.id + '/pagos', { method: 'POST', token: pt, body: { monto: 20000, medio: 'mercadopago' } });
+a3 = (await call('/alumno/' + al3.token)).data;
+check('cuando el profe registra el pago, el cartel se va', a3.primer_pago === false && a3.aviso_pago === false && a3.dias_para_vencer > 3, a3.dias_para_vencer);
 await db.execute({ sql: 'UPDATE clientes SET vence = ? WHERE id = ?', args: [dias(hoyBA(), 2), al3.id] });
 a3 = (await call('/alumno/' + al3.token)).data;
-check('a 2 días de vencer ve el cartel, con las formas de pago', a3.aviso_pago === true && !!a3.cobro.alias);
+check('a 2 días de vencer vuelve, con las formas de pago', a3.aviso_pago === true && a3.primer_pago === false && !!a3.cobro.alias);
 const v5 = dias(hoyBA(), -5);
 await db.execute({ sql: 'UPDATE clientes SET vence = ?, dia_cobro = ? WHERE id = ?', args: [v5, Number(v5.slice(8)), al3.id] });
 check('vencido también lo ve', (await call('/alumno/' + al3.token)).data.aviso_pago === true);

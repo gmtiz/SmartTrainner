@@ -933,7 +933,24 @@ const data = {
   /* El alumno pagó un mes. Igual que renovar, pero si paga por adelantado
      (más de 7 días antes del vencimiento) también cuenta: el vencimiento se
      corre un mes sin cortar el ciclo que está haciendo. */
-  async pagarPlan(cuentaId, clienteId) {
+  /* El primer pago que se le registra a un alumno arranca su plan: el mes se cuenta desde
+     el día del pago (el alta y el cuestionario son antes de pagar). Si su rutina es un
+     programa por semanas y todavía no anotó nada, la semana 1 también arranca ese día. */
+  async primerPago(cuentaId, c, fecha) {
+    const desde = esFecha(fecha) ? fecha : hoy(), dia = diaDe(desde), vence = sumarMes(desde, dia);
+    await data.run('UPDATE clientes SET inicio = ?, vence = ?, dia_cobro = ? WHERE id = ? AND cuenta_id = ?',
+      [desde, vence, dia, c.id, cuentaId]);
+    await data.run(
+      `UPDATE rutinas SET arranque = ? WHERE cuenta_id = ? AND cliente_id = ? AND semanas IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM series_log s WHERE s.rutina_id = rutinas.id AND s.cuenta_id = rutinas.cuenta_id)`,
+      [desde, cuentaId, c.id]);
+    return { renovado: true, primero: true, inicio: desde, vence, faltan: diasEntre(hoy(), vence) };
+  },
+
+  async pagarPlan(cuentaId, clienteId, fecha) {
+    const c0 = await data.cliente(cuentaId, clienteId);
+    if (!c0) return null;
+    if (!await data.tienePagos(cuentaId, clienteId)) return data.primerPago(cuentaId, c0, fecha);
     const r = await data.renovarPlan(cuentaId, clienteId);
     if (!r || r.renovado) return r;
     const c = await data.cliente(cuentaId, clienteId);
@@ -953,7 +970,7 @@ const data = {
   async registrarPago(cuentaId, clienteId, { monto, medio, fecha, nota, renovar }) {
     const c = await data.cliente(cuentaId, clienteId);
     if (!c || !c.activo) return null;
-    const plan = renovar ? await data.pagarPlan(cuentaId, clienteId) : null;
+    const plan = renovar ? await data.pagarPlan(cuentaId, clienteId, fecha) : null;
     const id = uid();
     const vence = plan ? plan.vence : c.vence;
     // Si el pago movió el plan, se guarda cómo estaba para poder deshacerlo al borrarlo.
@@ -966,6 +983,9 @@ const data = {
        movio ? c.inicio : null, movio ? (c.vence || '') : null, movio ? c.dia_cobro : null]);
     return { id, fecha: fecha || hoy(), monto, medio: medio || null, vence: vence || null, plan };
   },
+
+  tienePagos: async (cuentaId, clienteId) => (await data.q(
+    'SELECT 1 FROM pagos WHERE cuenta_id = ? AND cliente_id = ? LIMIT 1', [cuentaId, clienteId])).length > 0,
 
   // ¿Hay un pago que cubra el período actual? (uno que dejó el plan al día hasta este vencimiento o más).
   periodoPagado: async (cuentaId, c) => !!c.vence && (await data.q(
@@ -4511,7 +4531,10 @@ const estadoDelPlan = c => {
   return { vence: c.vence, dias_para_vencer: diasEntre(hoy(), c.vence) };
 };
 const DIAS_AVISO_PAGO = 3;
-const avisoDePago = c => { const d = estadoDelPlan(c).dias_para_vencer; return d !== null && d <= DIAS_AVISO_PAGO; };
+// Hasta que el profe le registra el primer pago, el cartel sale siempre. Después, solo
+// con 3 días o menos para vencer o con el plan vencido.
+const avisoDePago = (c, sinPagos) => { if (sinPagos) return true;
+  const d = estadoDelPlan(c).dias_para_vencer; return d !== null && d <= DIAS_AVISO_PAGO; };
 
 app.get('/api/alumno/:token', ruta(async (req, res) => {
   const c = await alumnoDelLink(req, res);
@@ -4528,6 +4551,7 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
   const rutina = rutinas[0] ? await data.rutinaCompleta(c.cuenta_id, rutinas[0].id) : null;
   if (rutina) aplicarSemana(rutina, await data.planDe(c.cuenta_id, rutina, semana));
   const cta = await data.cuenta(c.cuenta_id);
+  const sinPagos = !await data.tienePagos(c.cuenta_id, c.id);
   const q = await data.cuestionarioDe(c.cuenta_id, c.id);
   const hoyCorporal = (await data.q('SELECT peso, cintura, cuello FROM seguimiento WHERE cliente_id = ? AND fecha = ?',
     [c.id, hoy()]))[0] || null;
@@ -4540,8 +4564,9 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
     semanas_totales: Math.max(k.total, enCurso),
     programa: k.programa ? { semanas: k.total, terminado: k.terminado } : null,
     ...estadoDelPlan(c),
-    // El cartel de pago sale solo cuando faltan 3 días o menos, o si el plan ya venció.
-    aviso_pago: avisoDePago(c),
+    // El cartel de pago: siempre hasta el primer pago; después, con 3 días o menos o vencido.
+    primer_pago: sinPagos,
+    aviso_pago: avisoDePago(c, sinPagos),
     // La marca del profe, si su plan la incluye. Sin nada configurado, ve la cabecera normal.
     marca: cta && (cta.marca_nombre || cta.marca_color || cta.marca_logo_tipo) && marcaVisible(cta) ? datosMarca(cta) : null,
     // Cómo pagarle al profe (link y alias). Lo ve en el cartel de pago y en su perfil.

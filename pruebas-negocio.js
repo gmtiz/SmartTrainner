@@ -88,6 +88,9 @@ check('medio de pago inventado se rechaza',
 check('pago con fecha futura se rechaza',
   (await call('/clientes/' + al.id + '/pagos', { method: 'POST', token: pt, body: { monto: 100, fecha: '2999-01-01' } })).status === 400);
 
+// Lucía ya pagaba de antes (un pago viejo, de otro año): los de acá no son su primer pago.
+await sql(`INSERT INTO pagos (id, cuenta_id, cliente_id, fecha, monto, creado)
+            SELECT 'pago-viejo-' || id, cuenta_id, id, '2019-06-10', 1, '2019-06-10T12:00:00Z' FROM clientes WHERE id = ?`, [al.id]);
 // En la semana de vencimiento: se renueva desde el vencimiento.
 const vence1 = F.sumarDias(hoy, 3);
 await sql('UPDATE clientes SET vence = ?, dia_cobro = ? WHERE id = ?', [vence1, Number(vence1.slice(8)), al.id]);
@@ -114,7 +117,7 @@ const p3 = await call('/clientes/' + al.id + '/pagos', { method: 'POST', token: 
 check('pago sin renovar no toca el vencimiento', p3.data.plan === null && p3.data.vence === F.sumarMes(vence2));
 
 const lista = (await call('/clientes/' + al.id + '/pagos', { token: pt })).data;
-check('la ficha lista los pagos', lista.length === 3);
+check('la ficha lista los pagos', lista.length === 4);
 check('el más nuevo primero', lista[0].nota === 'Diferencia');
 
 console.log('\n== COBROS: CADA CUENTA VE LO SUYO ==');
@@ -122,12 +125,12 @@ check('otra cuenta no ve los pagos', (await call('/clientes/' + al.id + '/pagos'
 check('otra cuenta no puede cobrarle', (await call('/clientes/' + al.id + '/pagos', { method: 'POST', token: otro,
   body: { monto: 10 } })).status === 404);
 check('otra cuenta no puede borrar un pago', (await call('/pagos/' + p3.data.id, { method: 'DELETE', token: otro })).status === 404);
-check('el pago sigue estando', (await call('/clientes/' + al.id + '/pagos', { token: pt })).data.length === 3);
+check('el pago sigue estando', (await call('/clientes/' + al.id + '/pagos', { token: pt })).data.length === 4);
 check('sin sesión no se cobra', (await call('/clientes/' + al.id + '/pagos', { method: 'POST', body: { monto: 10 } })).status === 401);
 
 const antes = (await call('/clientes/' + al.id, { token: pt })).data.vence;
 check('borrar un pago', (await call('/pagos/' + p3.data.id, { method: 'DELETE', token: pt })).status === 200);
-check('ya no aparece', (await call('/clientes/' + al.id + '/pagos', { token: pt })).data.length === 2);
+check('ya no aparece', (await call('/clientes/' + al.id + '/pagos', { token: pt })).data.length === 3);
 check('y el vencimiento no cambia', (await call('/clientes/' + al.id, { token: pt })).data.vence === antes);
 check('borrar uno que no existe da 404', (await call('/pagos/nada', { method: 'DELETE', token: pt })).status === 404);
 
@@ -208,7 +211,7 @@ check('el dado de baja ya no figura como deudor', !n.deudores.some(c => c.id ===
 check('pagos de otra cuenta no se mezclan', (await call('/negocio', { token: otro })).data.caja.cobrado === 0);
 
 const exp = (await call('/exportar', { token: pt })).data;
-check('el Excel incluye los pagos', Array.isArray(exp.pagos) && exp.pagos.length === 2);
+check('el Excel incluye los pagos', Array.isArray(exp.pagos) && exp.pagos.length === 3);
 check('y la cuota de cada alumno', exp.clientes.some(c => c.nombre === 'Lucía Pago' && c.cuota === 32000));
 
 console.log('\n== APP INSTALABLE ==');

@@ -2516,7 +2516,11 @@ function LineaPeso({ puntos }) {
 // Qué le pasa al plan con el pago, para decírselo al PT antes de confirmar.
 // cubierto: si el mes que está haciendo ya tiene un pago (null mientras se averigua).
 const cubreMes = (pagos, cliente) => !!cliente.vence && pagos.some(p => p.vence && p.vence >= cliente.vence);
-function efectoDelPago(cliente, cubierto) {
+// cubierto === 'primero': todavía no tiene ningún pago registrado.
+function efectoDelPago(cliente, cubierto, fecha) {
+  if (cubierto === 'primero')
+    return 'Es su primer pago: el plan arranca el día del pago (' + fmtLargo(fecha || hoyISO()) +
+      ') y vence un mes después. Así deja de ver el cartel de pago.';
   const d = diasRestantes(cliente);
   if (d === null) return 'Se le arma un plan de un mes desde hoy.';
   if (d > 7 && cubierto === null) return '';
@@ -2536,7 +2540,7 @@ function ModalPago({ cliente, renovar = true, cerrar, alGuardar }) {
   const { avisar } = usarAviso();
   const set = k => e => setF({ ...f, [k]: e.target.value });
   useEffect(() => {
-    api('/clientes/' + cliente.id + '/pagos').then(p => setCubierto(cubreMes(p, cliente))).catch(() => setCubierto(true));
+    api('/clientes/' + cliente.id + '/pagos').then(p => setCubierto(p.length ? cubreMes(p, cliente) : 'primero')).catch(() => setCubierto(true));
   }, [cliente.id, cliente.vence]);
 
   async function guardar() {
@@ -2572,7 +2576,7 @@ function ModalPago({ cliente, renovar = true, cerrar, alGuardar }) {
         </select></label>
       <label>Nota<input maxLength={300} value={f.nota} onChange={set('nota')} placeholder="Opcional" /></label>
       <p className="chico" style={{ marginTop: -4, marginBottom: 14 }}>
-        {renovar ? efectoDelPago(cliente, cubierto) : 'Solo se anota el pago: el plan ya quedó renovado.'}</p>
+        {renovar ? efectoDelPago(cliente, cubierto, f.fecha) : 'Solo se anota el pago: el plan ya quedó renovado.'}</p>
       <button className="btn" onClick={guardar} disabled={!(Number(f.monto) > 0) || !f.fecha || guardando}>
         {guardando ? 'Guardando...' : 'Registrar pago'}</button>
     </Modal>);
@@ -6617,8 +6621,14 @@ function FormasDePago({ cobro }) {
 
 // El cartel de pago: solo cuando faltan 3 días o menos, o si el plan ya venció (aviso_pago lo decide el servidor).
 function AvisoPago({ d }) {
-  if (!d.aviso_pago || d.dias_para_vencer == null) return null;
+  if (!d.aviso_pago) return null;
+  // Alumno nuevo: hasta que el profe le registra el primer pago.
+  if (d.primer_pago) return (<div className="recordatorio" role="alert">
+    <h3>Concretá tu pago así puedo empezar a diseñar tu entrenamiento</h3>
+    {d.cobro ? <FormasDePago cobro={d.cobro} /> : <p className="suave">Coordiná el pago con tu profe.</p>}
+  </div>);
   const n = d.dias_para_vencer;
+  if (n == null) return null;
   return (<div className="recordatorio" role="alert">
     <h3>{n < 0 ? 'Tu plan está vencido' : n === 0 ? 'Tu plan vence hoy' : 'Tu plan está por vencer'}</h3>
     <p className="suave">

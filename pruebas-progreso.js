@@ -205,27 +205,57 @@ const sumarMes = f => { const [y, m, d] = f.split('-').map(Number); const ny = m
   const dd = Math.min(d, new Date(Date.UTC(ny, nm, 0)).getUTCDate()); return `${ny}-${String(nm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`; };
 const ficha = async id => (await call('/clientes/' + id, { token: pt })).data;
 const pagar = (id, body = {}) => call('/clientes/' + id + '/pagos', { method: 'POST', token: pt, body: Object.assign({ monto: 90 }, body) });
-// Como Paco: dado de alta hace 18 días, todavía sin pagos.
-const inicioP = dias(hoyBA(), -18);
+// Como Paco: dado de alta hace 18 días (cuestionario, esperando el pago), todavía sin pagos.
+const hoyP = hoyBA(), inicioP = dias(hoyP, -18);
 const paco = (await call('/clientes', { method: 'POST', token: pt, body: { nombre: 'Paco Cobros', inicio: inicioP, cuestionario: false } })).data;
+const vistaP = async () => (await call('/alumno/' + paco.token)).data;
 let fp = await ficha(paco.id);
 check('arranca venciendo a un mes del alta', fp.vence === sumarMes(inicioP), fp.vence);
+let vp = await vistaP();
+check('sin pagos registrados ve el cartel de primer pago, aunque falte mucho', vp.primer_pago === true && vp.aviso_pago === true && vp.dias_para_vencer > 3);
+// El profe le arma la rutina (un programa de 8 semanas) antes de registrarle el pago.
+const rutP = (await call('/clientes/' + paco.id + '/rutinas', { method: 'POST', token: pt, body: { nombre: 'Programa', dias: [{ nombre: 'Día 1' }] } })).data;
+await call('/rutinas/' + rutP.id, { method: 'PATCH', token: pt, body: { semanas: 8 } });
+check('el programa arranca con el alta', (await call('/rutinas/' + rutP.id, { token: pt })).data.arranque === inicioP);
 let pg1 = await pagar(paco.id);
-check('el primer pago cubre el mes que está haciendo', pg1.status === 200 && pg1.data.plan && pg1.data.plan.cubre === true, JSON.stringify(pg1.data.plan));
+check('el primer pago arranca el plan', pg1.status === 200 && pg1.data.plan && pg1.data.plan.primero === true, JSON.stringify(pg1.data.plan));
 fp = await ficha(paco.id);
-check('y el vencimiento no se mueve', fp.vence === sumarMes(inicioP) && fp.inicio === inicioP, fp.vence);
-check('el pago queda "al día hasta" ese vencimiento', pg1.data.vence === sumarMes(inicioP));
+check('el mes se cuenta desde el día del pago', fp.inicio === hoyP && fp.vence === sumarMes(hoyP), fp.inicio + ' ' + fp.vence);
+check('el pago queda "al día hasta" un mes después', pg1.data.vence === sumarMes(hoyP));
+check('la semana 1 del programa pasa a ser la del pago', (await call('/rutinas/' + rutP.id, { token: pt })).data.arranque === hoyP);
+vp = await vistaP();
+check('con el pago registrado, el cartel se va', vp.primer_pago === false && vp.aviso_pago === false);
+check('y está en la semana 1', vp.semana_en_curso === 1);
 const pg2 = await pagar(paco.id);
 check('con el mes ya pagado, otro pago es adelantado', pg2.data.plan && pg2.data.plan.adelantado === true);
 fp = await ficha(paco.id);
-check('y suma un mes', fp.vence === sumarMes(sumarMes(inicioP)), fp.vence);
+check('y suma un mes', fp.vence === sumarMes(sumarMes(hoyP)), fp.vence);
 let bp = await call('/pagos/' + pg2.data.id, { method: 'DELETE', token: pt });
 check('borrar el pago adelantado avisa que restauró el plan', bp.status === 200 && bp.data.restaurado === true);
 fp = await ficha(paco.id);
-check('y el vencimiento vuelve a como estaba', fp.vence === sumarMes(inicioP) && fp.inicio === inicioP, fp.vence);
+check('y el vencimiento vuelve a como estaba', fp.vence === sumarMes(hoyP) && fp.inicio === hoyP, fp.vence);
 bp = await call('/pagos/' + pg1.data.id, { method: 'DELETE', token: pt });
-check('borrar un pago que no movió el plan no toca nada', bp.data.restaurado === false && (await ficha(paco.id)).vence === sumarMes(inicioP));
-// Renovación en la semana del vencimiento: renueva igual aunque no haya pagos, y se puede deshacer.
+fp = await ficha(paco.id);
+check('borrar el primer pago vuelve el plan al alta', bp.data.restaurado === true && fp.inicio === inicioP && fp.vence === sumarMes(inicioP), fp.inicio + ' ' + fp.vence);
+check('y el cartel vuelve', (await vistaP()).aviso_pago === true);
+// Si el pago se anota con una fecha anterior, el mes se cuenta desde esa fecha.
+const ayer = dias(hoyP, -2);
+const pgF = await pagar(paco.id, { fecha: ayer });
+fp = await ficha(paco.id);
+check('con fecha del pago, el mes arranca ese día', fp.inicio === ayer && fp.vence === sumarMes(ayer), fp.inicio);
+await call('/pagos/' + pgF.data.id, { method: 'DELETE', token: pt });
+// "Solo anotar" el primer pago: se va el cartel pero el plan no se toca.
+const pgS = await pagar(paco.id, { renovar: false });
+fp = await ficha(paco.id);
+check('solo anotar el primer pago no mueve el plan', pgS.data.plan === null && fp.inicio === inicioP && fp.vence === sumarMes(inicioP));
+check('pero el cartel se va', (await vistaP()).aviso_pago === false);
+// Con pagos de antes que no cubren el mes en curso, un pago cubre ese mes y no lo mueve.
+const v20 = dias(hoyP, 20);
+await db.execute({ sql: 'UPDATE clientes SET vence = ?, dia_cobro = ? WHERE id = ?', args: [v20, Number(v20.slice(8)), paco.id] });
+const pgC = await pagar(paco.id);
+check('un mes sin pago que lo cubra se paga sin moverlo', pgC.data.plan && pgC.data.plan.cubre === true && (await ficha(paco.id)).vence === v20);
+await call('/pagos/' + pgC.data.id, { method: 'DELETE', token: pt });
+// Renovación en la semana del vencimiento: renueva y se puede deshacer.
 const venceR = dias(hoyBA(), 3);
 await db.execute({ sql: 'UPDATE clientes SET vence = ?, dia_cobro = ? WHERE id = ?', args: [venceR, Number(venceR.slice(8)), paco.id] });
 const pg3 = await pagar(paco.id);
