@@ -2516,9 +2516,13 @@ function LineaPeso({ puntos }) {
 
 /* ---------- cobros ---------- */
 // Qué le pasa al plan con el pago, para decírselo al PT antes de confirmar.
-function efectoDelPago(cliente) {
+// cubierto: si el mes que está haciendo ya tiene un pago (null mientras se averigua).
+const cubreMes = (pagos, cliente) => !!cliente.vence && pagos.some(p => p.vence && p.vence >= cliente.vence);
+function efectoDelPago(cliente, cubierto) {
   const d = diasRestantes(cliente);
   if (d === null) return 'Se le arma un plan de un mes desde hoy.';
+  if (d > 7 && cubierto === null) return '';
+  if (d > 7 && !cubierto) return 'Paga el mes que está haciendo: el plan sigue venciendo el ' + fmtLargo(cliente.vence) + '.';
   if (d > 7) return 'Paga por adelantado: el plan suma un mes (hoy vence el ' + fmtLargo(cliente.vence) + ').';
   if (d >= -7) return 'El plan se renueva un mes desde el vencimiento (' + fmtLargo(cliente.vence) + ').';
   return 'Como venció hace más de una semana, el plan nuevo arranca hoy.';
@@ -2530,8 +2534,12 @@ function ModalPago({ cliente, renovar = true, cerrar, alGuardar }) {
                                medio: 'efectivo', fecha: hoyISO(), nota: '' });
   const [hecho, setHecho] = useState(null);
   const [guardando, setGuardando] = useState(false);
+  const [cubierto, setCubierto] = useState(null);
   const { avisar } = usarAviso();
   const set = k => e => setF({ ...f, [k]: e.target.value });
+  useEffect(() => {
+    api('/clientes/' + cliente.id + '/pagos').then(p => setCubierto(cubreMes(p, cliente))).catch(() => setCubierto(true));
+  }, [cliente.id, cliente.vence]);
 
   async function guardar() {
     setGuardando(true);
@@ -2566,7 +2574,7 @@ function ModalPago({ cliente, renovar = true, cerrar, alGuardar }) {
         </select></label>
       <label>Nota<input maxLength={300} value={f.nota} onChange={set('nota')} placeholder="Opcional" /></label>
       <p className="chico" style={{ marginTop: -4, marginBottom: 14 }}>
-        {renovar ? efectoDelPago(cliente) : 'Solo se anota el pago: el plan ya quedó renovado.'}</p>
+        {renovar ? efectoDelPago(cliente, cubierto) : 'Solo se anota el pago: el plan ya quedó renovado.'}</p>
       <button className="btn" onClick={guardar} disabled={!(Number(f.monto) > 0) || !f.fecha || guardando}>
         {guardando ? 'Guardando...' : 'Registrar pago'}</button>
     </Modal>);
@@ -2579,8 +2587,11 @@ function CobrosAlumno({ cliente, pagos, pagar, recargar }) {
 
   async function borrar(p) {
     if (!await confirmar('¿Borramos este pago?', plata(p.monto) + ' del ' + fmt(p.fecha) +
-      '. El vencimiento del plan no cambia: si hace falta, corregilo editando al alumno.', 'Sí, borrar')) return;
-    try { await api('/pagos/' + p.id, { method: 'DELETE' }); avisar('Pago borrado'); recargar(); }
+      '. Si este pago renovó o adelantó el plan, el vencimiento vuelve a como estaba.', 'Sí, borrar')) return;
+    try {
+      const r = await api('/pagos/' + p.id, { method: 'DELETE' });
+      avisar(r.restaurado ? 'Pago borrado. El plan volvió a como estaba antes del pago.' : 'Pago borrado'); recargar();
+    }
     catch (e) { avisar(e.message, 'mal'); }
   }
 
@@ -2593,7 +2604,7 @@ function CobrosAlumno({ cliente, pagos, pagar, recargar }) {
       </div>
       <p className="suave" style={{ marginTop: 4 }}>
         {cliente.precio != null ? 'Cuota de ' + plata(cliente.precio) + ' por mes' : 'Sin cuota cargada (podés ponerla en Editar)'}
-        {cliente.vence ? (d < 0 ? '. Debe desde el ' : '. Pagado hasta el ') + fmtLargo(cliente.vence) : ''}.
+        {cliente.vence ? (d < 0 ? '. Debe desde el ' : cubreMes(pagos, cliente) ? '. Pagado hasta el ' : '. Vence el ') + fmtLargo(cliente.vence) : ''}.
       </p>
       {d !== null && d <= 7 &&
         <div style={{ marginTop: 10 }}>

@@ -365,6 +365,10 @@ const COLUMNAS = [
   ['indicaciones', 'quitada', 'TEXT'],
   // Cómo le pagan los alumnos al entrenador: link de pago y alias para transferir.
   ['cuentas', 'cobro_link', 'TEXT'],
+  // Cómo estaba el plan antes de que un pago lo renovara: si se borra el pago, vuelve a eso.
+  ['pagos', 'inicio_antes', 'TEXT'],
+  ['pagos', 'vence_antes', 'TEXT'],
+  ['pagos', 'dia_antes', 'INTEGER'],
   ['cuentas', 'cobro_alias', 'TEXT']
 ];
 
@@ -933,6 +937,10 @@ const data = {
     const r = await data.renovarPlan(cuentaId, clienteId);
     if (!r || r.renovado) return r;
     const c = await data.cliente(cuentaId, clienteId);
+    // El mes que está haciendo todavía no tiene un pago que lo cubra (por ejemplo, el
+    // primer pago de un alumno nuevo): este pago es ese mes y el vencimiento no se mueve.
+    if (!await data.periodoPagado(cuentaId, c))
+      return { renovado: false, cubre: true, inicio: c.inicio, vence: c.vence, faltan: diasEntre(hoy(), c.vence) };
     const dia = c.dia_cobro || diaDe(c.vence);
     const vence = sumarMes(c.vence, dia);
     await data.run('UPDATE clientes SET vence = ?, dia_cobro = ? WHERE id = ? AND cuenta_id = ?',
@@ -948,23 +956,47 @@ const data = {
     const plan = renovar ? await data.pagarPlan(cuentaId, clienteId) : null;
     const id = uid();
     const vence = plan ? plan.vence : c.vence;
+    // Si el pago movió el plan, se guarda cómo estaba para poder deshacerlo al borrarlo.
+    const movio = plan && plan.renovado;
     await data.run(
-      `INSERT INTO pagos (id, cuenta_id, cliente_id, fecha, monto, medio, nota, vence, creado)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
-      [id, cuentaId, clienteId, fecha || hoy(), monto, medio || null, nota || null, vence || null, ahora()]);
+      `INSERT INTO pagos (id, cuenta_id, cliente_id, fecha, monto, medio, nota, vence, creado,
+                          inicio_antes, vence_antes, dia_antes)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [id, cuentaId, clienteId, fecha || hoy(), monto, medio || null, nota || null, vence || null, ahora(),
+       movio ? c.inicio : null, movio ? (c.vence || '') : null, movio ? c.dia_cobro : null]);
     return { id, fecha: fecha || hoy(), monto, medio: medio || null, vence: vence || null, plan };
   },
+
+  // ¿Hay un pago que cubra el período actual? (uno que dejó el plan al día hasta este vencimiento o más).
+  periodoPagado: async (cuentaId, c) => !!c.vence && (await data.q(
+    'SELECT 1 FROM pagos WHERE cuenta_id = ? AND cliente_id = ? AND vence >= ? LIMIT 1',
+    [cuentaId, c.id, c.vence])).length > 0,
 
   pagosDe: (cuentaId, clienteId) =>
     data.q(`SELECT * FROM pagos WHERE cuenta_id = ? AND cliente_id = ?
              ORDER BY fecha DESC, creado DESC LIMIT 60`, [cuentaId, clienteId]),
 
   // Borrar un pago cargado por error. El vencimiento del plan no se toca.
+  /* Borrar un pago cargado por error. Si ese pago renovó o adelantó el plan, el plan vuelve
+     a como estaba, siempre que sea el último pago que lo movió y nada lo haya cambiado
+     después (si no, el vencimiento queda y se corrige editando al alumno). */
   async borrarPago(cuentaId, id) {
-    const p = (await data.q('SELECT id FROM pagos WHERE id = ? AND cuenta_id = ?', [id, cuentaId]))[0];
-    if (!p) return false;
+    const p = (await data.q('SELECT * FROM pagos WHERE id = ? AND cuenta_id = ?', [id, cuentaId]))[0];
+    if (!p) return null;
+    let restaurado = false;
+    if (p.vence_antes != null) {
+      const c = await data.cliente(cuentaId, p.cliente_id);
+      const despues = (await data.q(
+        `SELECT 1 FROM pagos WHERE cuenta_id = ? AND cliente_id = ? AND id <> ? AND vence_antes IS NOT NULL
+           AND creado > ? LIMIT 1`, [cuentaId, p.cliente_id, id, p.creado])).length;
+      if (c && c.vence === p.vence && !despues) {
+        await data.run('UPDATE clientes SET inicio = ?, vence = ?, dia_cobro = ? WHERE id = ? AND cuenta_id = ?',
+          [p.inicio_antes, p.vence_antes || null, p.dia_antes, c.id, cuentaId]);
+        restaurado = true;
+      }
+    }
     await data.run('DELETE FROM pagos WHERE id = ? AND cuenta_id = ?', [id, cuentaId]);
-    return true;
+    return { ok: true, restaurado };
   },
 
   borrarCliente: (cuentaId, id) =>
@@ -3539,9 +3571,9 @@ app.post('/api/clientes/:id/pagos', auth, ruta(async (req, res) => {
 }));
 
 app.delete('/api/pagos/:id', auth, ruta(async (req, res) => {
-  if (!await data.borrarPago(req.cuentaId, req.params.id))
-    return res.status(404).json({ error: 'No encontramos ese pago.' });
-  res.json({ ok: true });
+  const r = await data.enTransaccion(() => data.borrarPago(req.cuentaId, req.params.id));
+  if (!r) return res.status(404).json({ error: 'No encontramos ese pago.' });
+  res.json(r);
 }));
 
 /* ------------------------------------------------------------------

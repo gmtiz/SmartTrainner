@@ -200,6 +200,54 @@ check('el entrenador borra una foto', x.status === 200 && !x.data.fotos.some(y =
 await call('/clientes/' + al2.id, { method: 'DELETE', token: pt });
 check('un alumno dado de baja no tiene fotos visibles', (await call('/clientes/' + al2.id + '/fotos', { token: pt })).status === 404);
 
+console.log('\n== COBROS: PRIMER PAGO Y BORRAR UN PAGO ==');
+const sumarMes = f => { const [y, m, d] = f.split('-').map(Number); const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  const dd = Math.min(d, new Date(Date.UTC(ny, nm, 0)).getUTCDate()); return `${ny}-${String(nm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`; };
+const ficha = async id => (await call('/clientes/' + id, { token: pt })).data;
+const pagar = (id, body = {}) => call('/clientes/' + id + '/pagos', { method: 'POST', token: pt, body: Object.assign({ monto: 90 }, body) });
+// Como Paco: dado de alta hace 18 días, todavía sin pagos.
+const inicioP = dias(hoyBA(), -18);
+const paco = (await call('/clientes', { method: 'POST', token: pt, body: { nombre: 'Paco Cobros', inicio: inicioP, cuestionario: false } })).data;
+let fp = await ficha(paco.id);
+check('arranca venciendo a un mes del alta', fp.vence === sumarMes(inicioP), fp.vence);
+let pg1 = await pagar(paco.id);
+check('el primer pago cubre el mes que está haciendo', pg1.status === 200 && pg1.data.plan && pg1.data.plan.cubre === true, JSON.stringify(pg1.data.plan));
+fp = await ficha(paco.id);
+check('y el vencimiento no se mueve', fp.vence === sumarMes(inicioP) && fp.inicio === inicioP, fp.vence);
+check('el pago queda "al día hasta" ese vencimiento', pg1.data.vence === sumarMes(inicioP));
+const pg2 = await pagar(paco.id);
+check('con el mes ya pagado, otro pago es adelantado', pg2.data.plan && pg2.data.plan.adelantado === true);
+fp = await ficha(paco.id);
+check('y suma un mes', fp.vence === sumarMes(sumarMes(inicioP)), fp.vence);
+let bp = await call('/pagos/' + pg2.data.id, { method: 'DELETE', token: pt });
+check('borrar el pago adelantado avisa que restauró el plan', bp.status === 200 && bp.data.restaurado === true);
+fp = await ficha(paco.id);
+check('y el vencimiento vuelve a como estaba', fp.vence === sumarMes(inicioP) && fp.inicio === inicioP, fp.vence);
+bp = await call('/pagos/' + pg1.data.id, { method: 'DELETE', token: pt });
+check('borrar un pago que no movió el plan no toca nada', bp.data.restaurado === false && (await ficha(paco.id)).vence === sumarMes(inicioP));
+// Renovación en la semana del vencimiento: renueva igual aunque no haya pagos, y se puede deshacer.
+const venceR = dias(hoyBA(), 3);
+await db.execute({ sql: 'UPDATE clientes SET vence = ?, dia_cobro = ? WHERE id = ?', args: [venceR, Number(venceR.slice(8)), paco.id] });
+const pg3 = await pagar(paco.id);
+fp = await ficha(paco.id);
+check('en la semana del vencimiento el pago renueva', pg3.data.plan && pg3.data.plan.renovado && fp.vence === sumarMes(venceR), fp.vence);
+const pg4 = await pagar(paco.id);
+check('otro pago después lo adelanta', (await ficha(paco.id)).vence === sumarMes(sumarMes(venceR)));
+bp = await call('/pagos/' + pg3.data.id, { method: 'DELETE', token: pt });
+check('borrar un pago viejo cuando otro movió el plan después no restaura', bp.data.restaurado === false &&
+  (await ficha(paco.id)).vence === sumarMes(sumarMes(venceR)));
+bp = await call('/pagos/' + pg4.data.id, { method: 'DELETE', token: pt });
+fp = await ficha(paco.id);
+check('borrar el último sí lo vuelve atrás', bp.data.restaurado === true && fp.vence === sumarMes(venceR), fp.vence);
+// Si el plan se cambió a mano después del pago, borrar el pago no lo pisa.
+const pg5 = await pagar(paco.id);
+await call('/clientes/' + paco.id, { method: 'PATCH', token: pt, body: { nombre: 'Paco Cobros', inicio: dias(hoyBA(), -1) } });
+const manual = (await ficha(paco.id)).vence;
+bp = await call('/pagos/' + pg5.data.id, { method: 'DELETE', token: pt });
+check('si se editó el plan después del pago, borrarlo no lo pisa', bp.data.restaurado === false && (await ficha(paco.id)).vence === manual,
+  manual + ' / ' + (await ficha(paco.id)).vence);
+check('borrar un pago de otra cuenta da 404', (await call('/pagos/' + pg5.data.id, { method: 'DELETE', token: otro })).status === 404);
+
 console.log(`\n${ok} OK, ${fail} fallas`);
 process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
