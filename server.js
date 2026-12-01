@@ -280,6 +280,14 @@ const TABLAS = [
      id TEXT PRIMARY KEY, cuenta_id TEXT NOT NULL, cliente_id TEXT NOT NULL, rutina_id TEXT NOT NULL,
      dia_id TEXT NOT NULL, ciclo TEXT NOT NULL, semana INTEGER NOT NULL, texto TEXT NOT NULL, creado TEXT NOT NULL)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS ux_notas_dia ON notas_dia(rutina_id, dia_id, ciclo, semana)`,
+  // Fotos de progreso del registro corporal. La imagen (y una miniatura para la galería) van
+  // en la base, como los PDF: el disco del hosting se borra en cada deploy. Llegan comprimidas
+  // desde el celular (JPEG de hasta 1600 px), así que pesan unos cientos de KB.
+  `CREATE TABLE IF NOT EXISTS fotos (
+     id TEXT PRIMARY KEY, cuenta_id TEXT NOT NULL, cliente_id TEXT NOT NULL, fecha TEXT NOT NULL,
+     pose TEXT NOT NULL, tipo TEXT NOT NULL, tamano INTEGER NOT NULL, datos BLOB NOT NULL,
+     miniatura BLOB, origen TEXT NOT NULL, creado TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS ix_fotos_cliente ON fotos(cuenta_id, cliente_id, fecha)`,
   `CREATE INDEX IF NOT EXISTS ix_clientes_cuenta ON clientes(cuenta_id)`,
   `CREATE INDEX IF NOT EXISTS ix_clientes_token ON clientes(token)`,
   `CREATE INDEX IF NOT EXISTS ix_ejercicios_cuenta ON ejercicios(cuenta_id)`,
@@ -1033,13 +1041,38 @@ const data = {
   async agregarDia(cuentaId, rutinaId, { nombre, dia_sugerido }) {
     const r = (await data.q('SELECT id FROM rutinas WHERE id = ? AND cuenta_id = ?', [rutinaId, cuentaId]))[0];
     if (!r) return null;
-    const n = Number((await data.q(
-      'SELECT COUNT(*) AS n FROM rutina_dias WHERE rutina_id = ? AND cuenta_id = ?', [rutinaId, cuentaId]))[0].n);
+    // Va al final aunque se hayan borrado o movido días (el orden puede tener huecos).
+    const f = (await data.q(
+      'SELECT COUNT(*) AS n, MAX(orden) AS max FROM rutina_dias WHERE rutina_id = ? AND cuenta_id = ?', [rutinaId, cuentaId]))[0];
+    const n = Number(f.n), orden = f.max == null ? 0 : Number(f.max) + 1;
     const id = uid();
     await data.run(
       'INSERT INTO rutina_dias (id, cuenta_id, rutina_id, orden, nombre, dia_sugerido) VALUES (?,?,?,?,?,?)',
-      [id, cuentaId, rutinaId, n, nombre || `Día ${n + 1}`, dia_sugerido || null]);
+      [id, cuentaId, rutinaId, orden, nombre || `Día ${n + 1}`, dia_sugerido || null]);
     return { id };
+  },
+
+  /* Reordenar los días enteros de una rutina o plantilla (con sus ejercicios).
+     ids tiene que traer todos los días, cada uno una vez. El día de la semana queda en su
+     lugar (el 1° sigue siendo el lunes) y los nombres que empiezan con "Día N" se renumeran,
+     así "Día 1 Torso" que pasa al segundo lugar queda "Día 2 Torso". */
+  async ordenarDias(cuentaId, tipo, padreId, ids) {
+    const [tabla, col, padre] = tipo === 'plantilla'
+      ? ['plantilla_dias', 'plantilla_id', 'plantillas'] : ['rutina_dias', 'rutina_id', 'rutinas'];
+    if (!(await data.q(`SELECT id FROM ${padre} WHERE id = ? AND cuenta_id = ?`, [padreId, cuentaId]))[0]) return null;
+    const dias = await data.q(`SELECT id, nombre, dia_sugerido FROM ${tabla} WHERE ${col} = ? AND cuenta_id = ? ORDER BY orden`,
+      [padreId, cuentaId]);
+    if (!Array.isArray(ids) || ids.length !== dias.length || new Set(ids).size !== ids.length ||
+        !ids.every(id => dias.some(d => d.id === id))) return false;
+    const sugeridos = dias.map(d => d.dia_sugerido);
+    for (let i = 0; i < ids.length; i++) {
+      const d = dias.find(x => x.id === ids[i]);
+      const nombre = /^d[ií]a\s*\d+/i.test(d.nombre || '')
+        ? d.nombre.replace(/^(d[ií]a\s*)\d+/i, (_, a) => a + (i + 1)) : d.nombre;
+      await data.run(`UPDATE ${tabla} SET orden = ?, nombre = ?, dia_sugerido = ? WHERE id = ? AND cuenta_id = ?`,
+        [i, nombre, sugeridos[i], d.id, cuentaId]);
+    }
+    return true;
   },
 
   async editarDia(cuentaId, id, { nombre, dia_sugerido }) {
@@ -1421,13 +1454,14 @@ const data = {
   async agregarDiaPlantilla(cuentaId, plantillaId, { nombre, dia_sugerido }) {
     const p = (await data.q('SELECT id FROM plantillas WHERE id = ? AND cuenta_id = ?', [plantillaId, cuentaId]))[0];
     if (!p) return null;
-    const n = Number((await data.q(
-      'SELECT COUNT(*) AS n FROM plantilla_dias WHERE plantilla_id = ? AND cuenta_id = ?',
-      [plantillaId, cuentaId]))[0].n);
+    const f = (await data.q(
+      'SELECT COUNT(*) AS n, MAX(orden) AS max FROM plantilla_dias WHERE plantilla_id = ? AND cuenta_id = ?',
+      [plantillaId, cuentaId]))[0];
+    const n = Number(f.n), orden = f.max == null ? 0 : Number(f.max) + 1;
     const id = uid();
     await data.run(
       'INSERT INTO plantilla_dias (id, cuenta_id, plantilla_id, orden, nombre, dia_sugerido) VALUES (?,?,?,?,?,?)',
-      [id, cuentaId, plantillaId, n, nombre || `Día ${n + 1}`, dia_sugerido || null]);
+      [id, cuentaId, plantillaId, orden, nombre || `Día ${n + 1}`, dia_sugerido || null]);
     return { id };
   },
 
@@ -1593,14 +1627,19 @@ const data = {
 
   async registrarSerie(cliente, { item_id, ejercicio_id, numero, kg, reps, rir }) {
     rir = RIRS.includes(rir) ? rir : null;
-    let rutina_id = null, dia_id = null, ejId = ejercicio_id;
+    let rutina_id = null, dia_id = null, ejId = ejercicio_id, pedidas = null;
     if (item_id) {
       const it = (await data.q(
-        `SELECT i.id, i.ejercicio_id, d.id AS dia_id, d.rutina_id
+        `SELECT i.id, i.ejercicio_id, i.series, d.id AS dia_id, d.rutina_id
            FROM rutina_items i JOIN rutina_dias d ON d.id = i.dia_id
           WHERE i.id = ? AND i.cuenta_id = ?`, [item_id, cliente.cuenta_id]))[0];
       if (!it) return null;
       rutina_id = it.rutina_id; dia_id = it.dia_id; ejId = it.ejercicio_id;
+      // Tope: las series que pidió el profe para esta semana (o las de la rutina).
+      const sem = (await data.relojDeRutina(cliente, rutina_id)).en_curso;
+      const p = (await data.q('SELECT series FROM plan_semanas WHERE cuenta_id = ? AND item_id = ? AND semana = ?',
+        [cliente.cuenta_id, item_id, sem]))[0];
+      pedidas = cuantasSeries(p && p.series ? p.series : it.series);
     } else {
       const ej = (await data.q('SELECT id FROM ejercicios WHERE id = ? AND cuenta_id = ?',
         [ejercicio_id, cliente.cuenta_id]))[0];
@@ -1621,6 +1660,8 @@ const data = {
          AND ${item_id ? 'item_id = ?' : 'ejercicio_id = ?'}`,
       [cliente.id, hoy(), n, item_id || ejId]))[0];
 
+    // Más series que las pedidas no: se puede corregir una que ya estaba, no sumar otra.
+    if (pedidas !== null && n > pedidas && !ya) return { tope: pedidas };
     if (ya) {
       await data.run('UPDATE series_log SET kg = ?, reps = ?, rir = ?, creado = ? WHERE id = ?',
         [Number(kg), Number(reps), rir, ahora(), ya.id]);
@@ -2127,6 +2168,13 @@ const data = {
 const inicioDeSemana = (inicio, semana) =>
   esFecha(inicio) ? sumarDias(inicio, (Math.max(1, semana) - 1) * 7) : hoy();
 
+// Cuántas series pidió el profe: "4" -> 4, "3-4" -> 4, texto libre -> 1 (igual que en el frontend).
+function cuantasSeries(series) {
+  const nums = String(series || '').match(/\d+/g);
+  if (!nums) return 1;
+  return Math.min(12, Math.max(1, Math.max(...nums.map(Number))));
+}
+
 // Pone en cada ejercicio las series y reps de la semana (si el entrenador las cambió para esa
 // semana). Lo de la rutina queda en series_base / reps_base.
 function aplicarSemana(rutina, plan) {
@@ -2413,6 +2461,27 @@ Object.assign(data, {
         [v.peso, v.cintura, v.cuello, v.nota || null, ahora(), c.id, fecha]);
     }
   },
+
+  // Fotos de progreso (sin los bytes: esos se piden de a una).
+  fotosDe: (cuentaId, clienteId) =>
+    data.q(`SELECT id, fecha, pose, tamano, origen, creado FROM fotos
+             WHERE cuenta_id = ? AND cliente_id = ? ORDER BY fecha DESC, creado DESC`, [cuentaId, clienteId]),
+
+  async guardarFoto(c, { fecha, pose, tipo, datos, miniatura, origen }) {
+    const id = uid();
+    await data.run(
+      `INSERT INTO fotos (id, cuenta_id, cliente_id, fecha, pose, tipo, tamano, datos, miniatura, origen, creado)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [id, c.cuenta_id, c.id, fecha, pose, tipo, datos.length, new Uint8Array(datos),
+       miniatura ? new Uint8Array(miniatura) : null, origen, ahora()]);
+    return id;
+  },
+
+  foto: async (cuentaId, clienteId, id) =>
+    (await data.q('SELECT * FROM fotos WHERE id = ? AND cuenta_id = ? AND cliente_id = ?', [id, cuentaId, clienteId]))[0],
+
+  borrarFoto: (cuentaId, clienteId, id) =>
+    data.run('DELETE FROM fotos WHERE id = ? AND cuenta_id = ? AND cliente_id = ?', [id, cuentaId, clienteId]),
 
   borrarRegistro: (c, fecha) =>
     data.run('DELETE FROM seguimiento WHERE cliente_id = ? AND cuenta_id = ? AND fecha = ?', [c.id, c.cuenta_id, fecha]),
@@ -3379,6 +3448,16 @@ app.post('/api/rutinas/:id/dias', auth, ruta(async (req, res) => {
   res.json(r);
 }));
 
+// Reordenar los días enteros: { ids: [todos los días en el orden nuevo] }.
+const rutaOrdenDias = tipo => ruta(async (req, res) => {
+  const ok = await data.ordenarDias(req.cuentaId, tipo, req.params.id, (req.body || {}).ids);
+  if (ok === null) return res.status(404).json({ error: tipo === 'plantilla' ? 'No encontramos esa plantilla.' : 'No encontramos esa rutina.' });
+  if (!ok) return res.status(400).json({ error: 'El orden nuevo tiene que traer todos los días, una vez cada uno. Recargá la página.' });
+  res.json({ ok: true });
+});
+app.patch('/api/rutinas/:id/dias/orden', auth, rutaOrdenDias('rutina'));
+app.patch('/api/plantillas/:id/dias/orden', auth, rutaOrdenDias('plantilla'));
+
 app.patch('/api/dias/:id', auth, ruta(async (req, res) => {
   if (!await data.editarDia(req.cuentaId, req.params.id, req.body))
     return res.status(404).json({ error: 'No encontramos ese día.' });
@@ -3844,7 +3923,7 @@ app.delete('/api/admin/cuentas/:id', auth, soloAdmin, ruta(async (req, res) => {
                    'ejercicios', 'grupos', 'mensajes', 'asistencias', 'observaciones', 'indicaciones',
                    'pagos', 'recuperaciones', 'sesiones', 'notas_semana', 'cuestionario_base', 'cuestionarios',
                    'cuestionario_envios', 'documento_partes', 'documento_vistas', 'documentos',
-                   'plan_semanas', 'notas_dia'])
+                   'plan_semanas', 'notas_dia', 'fotos'])
     await data.run(`DELETE FROM ${t} WHERE cuenta_id = ?`, [id]);
   await data.run('DELETE FROM cuentas WHERE id = ?', [id]);
   res.json({ ok: true });
@@ -4462,6 +4541,118 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
 /* ---------- registro corporal del alumno ---------- */
 const fechaRegistro = f => esFecha(f) && f <= hoy() && f >= '2000-01-01';
 
+/* ---------- fotos de progreso ----------
+   El cuerpo del pedido es la miniatura seguida de la foto, sin JSON (como los PDF): el largo
+   de la miniatura va en X-Miniatura, la pose en X-Pose y el día en X-Fecha (hoy si no viene). */
+const FOTO_MAX = 2 * 1024 * 1024, MINI_MAX = 200 * 1024;
+const POSES = ['frente', 'perfil', 'espalda', 'otra'];
+const FOTOS_POR_DIA = 8, FOTOS_POR_ALUMNO = 300;
+const subidaFoto = express.raw({ type: () => true, limit: FOTO_MAX + MINI_MAX + 16 * 1024 });
+// Se mira el contenido, no lo que dice el navegador: JPEG, PNG o WebP.
+function tipoImagen(b) {
+  if (b.length > 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image/jpeg';
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))) return 'image/png';
+  if (b.length > 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+async function recibirFoto(req, res, c, origen) {
+  const buf = req.body;
+  if (!Buffer.isBuffer(buf) || !buf.length) { res.status(400).json({ error: 'No llegó ninguna foto.' }); return null; }
+  const largoMini = numeroEn(req.get('X-Miniatura') || 0, 0, MINI_MAX);
+  if (largoMini === null || !Number.isInteger(largoMini) || largoMini >= buf.length)
+    { res.status(400).json({ error: 'La foto llegó incompleta. Probá de nuevo.' }); return null; }
+  const miniatura = largoMini ? buf.subarray(0, largoMini) : null;
+  const datos = buf.subarray(largoMini);
+  if (datos.length > FOTO_MAX)
+    { res.status(413).json({ error: 'La foto es muy pesada (máximo 2 MB). Probá sacarla de nuevo.' }); return null; }
+  const tipo = tipoImagen(datos);
+  if (!tipo || (miniatura && !tipoImagen(miniatura)))
+    { res.status(400).json({ error: 'Ese archivo no es una foto. Subí una imagen JPG, PNG o WebP.' }); return null; }
+  const pose = POSES.includes(req.get('X-Pose')) ? req.get('X-Pose') : 'otra';
+  const fecha = req.get('X-Fecha') || hoy();
+  if (!fechaRegistro(fecha))
+    { res.status(400).json({ error: 'Elegí un día de hoy para atrás.' }); return null; }
+  const fotos = await data.fotosDe(c.cuenta_id, c.id);
+  if (fotos.length >= FOTOS_POR_ALUMNO)
+    { res.status(400).json({ error: 'Llegaste a ' + FOTOS_POR_ALUMNO + ' fotos. Borrá alguna vieja para subir otra.' }); return null; }
+  if (fotos.filter(f => f.fecha === fecha).length >= FOTOS_POR_DIA)
+    { res.status(400).json({ error: 'Ese día ya tiene ' + FOTOS_POR_DIA + ' fotos. Borrá alguna para subir otra.' }); return null; }
+  await data.guardarFoto(c, { fecha, pose, tipo, datos, miniatura, origen });
+  return data.fotosDe(c.cuenta_id, c.id);
+}
+
+// Una foto o su miniatura. Nunca se guarda en caché: son fotos del cuerpo del alumno.
+async function enviarFoto(req, res, c) {
+  const f = await data.foto(c.cuenta_id, c.id, String(req.params.foto));
+  if (!f) return res.status(404).json({ error: 'Esa foto ya no está.' });
+  const mini = req.query.mini === '1' && f.miniatura;
+  const buf = Buffer.from(mini ? f.miniatura : f.datos);
+  res.set({
+    'Content-Type': mini ? (tipoImagen(buf) || 'image/jpeg') : f.tipo,
+    'Content-Length': buf.length,
+    'Cache-Control': 'private, no-store',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff'
+  });
+  res.end(buf);
+}
+
+app.get('/api/alumno/:token/fotos', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  res.json({ fotos: await data.fotosDe(c.cuenta_id, c.id), hoy: hoy() });
+}));
+
+app.post('/api/alumno/:token/fotos', subidaFoto, ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  if (!limitar('foto:' + req.params.token, 40, 60))
+    return res.status(429).json({ error: 'Subiste muchas fotos seguidas. Esperá un rato.' });
+  const fotos = await recibirFoto(req, res, c, 'alumno');
+  if (fotos) res.json({ ok: true, fotos });
+}));
+
+app.get('/api/alumno/:token/fotos/:foto', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  await enviarFoto(req, res, c);
+}));
+
+app.delete('/api/alumno/:token/fotos/:foto', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  await data.borrarFoto(c.cuenta_id, c.id, String(req.params.foto));
+  res.json({ ok: true, fotos: await data.fotosDe(c.cuenta_id, c.id) });
+}));
+
+/* ---------- fotos de progreso (el entrenador las ve, puede subir en una clase presencial y borrar) ---------- */
+app.get('/api/clientes/:id/fotos', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  res.json({ fotos: await data.fotosDe(req.cuentaId, c.id), hoy: hoy() });
+}));
+
+app.post('/api/clientes/:id/fotos', auth, subidaFoto, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  const fotos = await recibirFoto(req, res, c, 'entrenador');
+  if (fotos) res.json({ ok: true, fotos });
+}));
+
+app.get('/api/clientes/:id/fotos/:foto', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  await enviarFoto(req, res, c);
+}));
+
+app.delete('/api/clientes/:id/fotos/:foto', auth, ruta(async (req, res) => {
+  const c = await alumnoDeLaCuenta(req, res);
+  if (!c) return;
+  await data.borrarFoto(req.cuentaId, c.id, String(req.params.foto));
+  res.json({ ok: true, fotos: await data.fotosDe(req.cuentaId, c.id) });
+}));
+
 app.get('/api/alumno/:token/registro', ruta(async (req, res) => {
   const c = await alumnoDelLink(req, res);
   if (!c) return;
@@ -4583,6 +4774,8 @@ app.post('/api/alumno/:token/series', ruta(async (req, res) => {
     return res.status(400).json({ error: 'Ese número de serie no es válido.' });
   const r = await data.registrarSerie(c, { item_id, ejercicio_id, numero: nOk, kg: pesoOk, reps: repsOk, rir: rir || null });
   if (!r) return res.status(404).json({ error: 'No encontramos ese ejercicio en tu rutina.' });
+  if (r.tope) return res.status(400).json({ error: 'Tu profe te pidió ' + r.tope + (r.tope === 1 ? ' serie' : ' series') +
+    ' en este ejercicio. Si querés cambiar una, tocá el lápiz.' });
   res.json({ series: await data.seriesDeLaSemana(c.cuenta_id, c.id, ...(await semanaActual(c))) });
 }));
 

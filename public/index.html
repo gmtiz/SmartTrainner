@@ -290,6 +290,22 @@
   .ej.arrastrando{opacity:.35}
   .ej-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
   .ej-top > div{min-width:0}
+  .subir-foto{position:relative;display:block;text-align:center;cursor:pointer}
+  .subir-foto input{display:none}
+  .subir-foto.apagado{opacity:.6;pointer-events:none}
+  .fotos-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:6px}
+  .foto-mini{position:relative;padding:0;border:1px solid var(--borde);border-radius:var(--r);overflow:hidden;background:var(--papel);aspect-ratio:3/4;cursor:pointer}
+  .foto-mini img{width:100%;height:100%;object-fit:cover;display:block}
+  .foto-mini span{position:absolute;left:0;right:0;bottom:0;background:rgba(26,20,16,.55);color:#fff;font-size:11.5px;font-weight:600;padding:3px 0;text-align:center}
+  .foto-grande{display:block;width:100%;max-height:70vh;object-fit:contain;border-radius:var(--r);background:var(--papel)}
+  .comparar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+  .comparar img{display:block;width:100%;max-height:60vh;object-fit:contain;border-radius:var(--r);background:var(--papel);margin-top:6px}
+  .orden-dias{display:flex;flex-direction:column;gap:6px}
+  .orden-dia{display:flex;align-items:center;gap:8px;padding:10px 10px;border:1px solid var(--borde);border-radius:var(--r);background:var(--hoja)}
+  .orden-dia.encima{border-color:var(--acento);background:var(--suave)}
+  .orden-dia .pos{font-weight:700;min-width:18px;text-align:center;color:var(--gris)}
+  .orden-dia .que{flex:1;min-width:0;display:flex;flex-direction:column}
+  .orden-dia .que b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .mango{cursor:grab;color:var(--mango);font-size:17px;line-height:1.3;padding-right:8px;user-select:none}
   .video{color:var(--acento-texto);font-weight:600;font-size:13.5px;text-decoration:none;border-bottom:1px solid var(--linea-video)}
   .video:hover{border-bottom-color:var(--acento)}
@@ -3078,6 +3094,161 @@ function SemanaPorSemana({ cliente }) {
   </div>);
 }
 
+/* ---------- fotos de progreso ----------
+   Se comprimen en el celular antes de subir (JPEG de hasta 1600 px y una miniatura de 360 px),
+   así una foto de 4 MB queda en unos 250 KB y la galería carga rápido. */
+const POSES = [['frente', 'Frente'], ['perfil', 'Perfil'], ['espalda', 'Espalda'], ['otra', 'Otra']];
+const textoPose = p => (POSES.find(x => x[0] === p) || POSES[3])[1];
+
+async function cargarImagen(archivo) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(archivo, { imageOrientation: 'from-image' }); } catch { /* sigue abajo */ }
+  }
+  return new Promise((ok, mal) => {
+    const url = URL.createObjectURL(archivo), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); ok(img); };
+    img.onerror = () => { URL.revokeObjectURL(url); mal(new Error('No pudimos abrir esa imagen. Probá con otra foto.')); };
+    img.src = url;
+  });
+}
+
+function achicar(img, lado, calidad) {
+  const w = img.width, h = img.height, k = Math.min(1, lado / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok, mal) => c.toBlob(b => b ? ok(b) : mal(new Error('No pudimos preparar la foto.')), 'image/jpeg', calidad));
+}
+
+async function subirFoto(url, archivo, pose, fecha) {
+  if (!archivo || !/^image\//.test(archivo.type || 'image/')) throw new Error('Elegí una foto (JPG, PNG o la cámara del celu).');
+  const img = await cargarImagen(archivo);
+  let foto = await achicar(img, 1600, 0.82);
+  if (foto.size > 1.8 * 1024 * 1024) foto = await achicar(img, 1200, 0.72);
+  const mini = await achicar(img, 360, 0.7);
+  const r = await fetch(url, { method: 'POST', credentials: 'same-origin', body: new Blob([mini, foto]),
+    headers: { 'Content-Type': 'application/octet-stream', 'X-ST': '1', 'X-Miniatura': String(mini.size),
+               'X-Pose': pose, 'X-Fecha': fecha } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'No se subió la foto. Probá de nuevo.');
+  return d.fotos;
+}
+
+function FotosProgreso({ base, hoy, fecha, esPT }) {
+  const [fotos, setFotos] = useState(null);
+  const [pose, setPose] = useState('frente');
+  const [subiendo, setSubiendo] = useState(false);
+  const [viendo, setViendo] = useState(null);
+  const [comparar, setComparar] = useState(null);   // { pose, antes, despues }
+  const { avisar, confirmar } = usarAviso();
+  const dia = fecha || hoy;
+
+  useEffect(() => {
+    fetch(base, { credentials: 'same-origin' }).then(r => r.json()).then(x => setFotos(x.fotos || [])).catch(() => setFotos([]));
+  }, [base]);
+
+  async function elegir(archivo) {
+    if (!archivo) return;
+    setSubiendo(true);
+    try { setFotos(await subirFoto(base, archivo, pose, dia)); avisar('Foto guardada'); }
+    catch (e) { avisar(e.message === 'Failed to fetch' ? 'Sin conexión: no se subió la foto.' : e.message, 'mal'); }
+    finally { setSubiendo(false); }
+  }
+  async function borrar(f) {
+    if (!await confirmar('¿Borramos esta foto?', textoPose(f.pose) + ' del ' + fmt(f.fecha) + '. No se puede deshacer.', 'Sí, borrar')) return;
+    try {
+      const r = await fetch(base + '/' + f.id, { method: 'DELETE', credentials: 'same-origin', headers: { 'X-ST': '1' } });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'No se pudo borrar.');
+      setFotos(d.fotos); setViendo(null); avisar('Foto borrada');
+    } catch (e) { avisar(e.message, 'mal'); }
+  }
+
+  if (!fotos) return null;
+  const fechas = [...new Set(fotos.map(f => f.fecha))];             // de la más nueva a la más vieja
+  const conPose = p => fotos.filter(f => f.pose === p);
+  const posesComparables = POSES.map(x => x[0]).filter(p => new Set(conPose(p).map(f => f.fecha)).size >= 2);
+  function abrirComparar() {
+    const p = posesComparables.includes(pose) ? pose : posesComparables[0];
+    const fs = [...new Set(conPose(p).map(f => f.fecha))];
+    setComparar({ pose: p, antes: fs[fs.length - 1], despues: fs[0] });
+  }
+  const fotoDe = (p, f) => fotos.find(x => x.pose === p && x.fecha === f);
+  const src = (f, mini) => base + '/' + f.id + (mini ? '?mini=1' : '');
+
+  return (<div className="card">
+    <div className="row">
+      <h3>Fotos de progreso</h3>
+      {posesComparables.length > 0 && <button className="btn linea chico" onClick={abrirComparar}>Comparar</button>}
+    </div>
+    <p className="suave" style={{ marginTop: 4 }}>
+      {esPT ? 'Las que sube tu alumno (o las que le sacás vos en una clase). Solo las ven ustedes dos.'
+        : 'Sacalas cada 2 a 4 semanas, con la misma luz, en el mismo lugar y con la misma ropa: de frente, de perfil y de espalda. Solo las ven vos y tu profe.'}</p>
+
+    <div className="chips" role="group" aria-label="Qué foto es">
+      {POSES.map(([k, t]) => <button key={k} className={'chip' + (pose === k ? ' on' : '')} aria-pressed={pose === k}
+        onClick={() => setPose(k)}>{t}</button>)}
+    </div>
+    <label className={'btn subir-foto' + (subiendo ? ' apagado' : '')} style={{ marginTop: 10 }}>
+      {subiendo ? 'Subiendo...' : 'Subir foto de ' + textoPose(pose).toLowerCase() + (dia !== hoy ? ' (' + fmt(dia) + ')' : '')}
+      <input type="file" accept="image/*" disabled={subiendo}
+        onChange={e => { elegir(e.target.files[0]); e.target.value = ''; }} />
+    </label>
+
+    {!fotos.length
+      ? <p className="chico" style={{ marginTop: 10 }}>{esPT ? 'Todavía no hay fotos.' : 'Todavía no subiste fotos. La primera es la que más vale: es tu punto de partida.'}</p>
+      : fechas.map(f => (
+          <div key={f} style={{ marginTop: 14 }}>
+            <p className="chico"><b>{diaLargoFoto(f)}</b></p>
+            <div className="fotos-grid">
+              {fotos.filter(x => x.fecha === f).map(x => (
+                <button key={x.id} className="foto-mini" onClick={() => setViendo(x)} aria-label={'Ver foto de ' + textoPose(x.pose) + ' del ' + fmt(x.fecha)}>
+                  <img src={src(x, true)} alt="" loading="lazy" />
+                  <span>{textoPose(x.pose)}</span>
+                </button>))}
+            </div>
+          </div>))}
+
+    {viendo &&
+      <Modal titulo={textoPose(viendo.pose) + ' · ' + diaLargoFoto(viendo.fecha)} cerrar={() => setViendo(null)}
+        sub={esPT && viendo.origen === 'entrenador' ? 'La subiste vos.' : null}>
+        <img className="foto-grande" src={src(viendo)} alt={'Foto de ' + textoPose(viendo.pose)} />
+        <div className="acciones" style={{ marginTop: 12 }}>
+          <button className="btn linea chico" onClick={() => setViendo(null)}>Cerrar</button>
+          <button className="btn riesgo chico" onClick={() => borrar(viendo)}>Borrar</button>
+        </div>
+      </Modal>}
+
+    {comparar &&
+      <Modal titulo="Antes y después" cerrar={() => setComparar(null)}>
+        <div className="chips" role="group" aria-label="Qué pose comparar">
+          {posesComparables.map(p => <button key={p} className={'chip' + (comparar.pose === p ? ' on' : '')}
+            onClick={() => { const fs = [...new Set(conPose(p).map(f => f.fecha))];
+              setComparar({ pose: p, antes: fs[fs.length - 1], despues: fs[0] }); }}>{textoPose(p)}</button>)}
+        </div>
+        <div className="comparar">
+          {['antes', 'despues'].map(k => {
+            const fs = [...new Set(conPose(comparar.pose).map(f => f.fecha))];
+            const f = fotoDe(comparar.pose, comparar[k]);
+            return (<div key={k}>
+              <label>{k === 'antes' ? 'Antes' : 'Después'}
+                <select value={comparar[k]} onChange={e => setComparar({ ...comparar, [k]: e.target.value })}>
+                  {fs.map(x => <option key={x} value={x}>{fmt(x)}/{x.slice(2, 4)}</option>)}
+                </select></label>
+              {f && <img src={src(f)} alt={(k === 'antes' ? 'Antes, ' : 'Después, ') + fmt(f.fecha)} />}
+            </div>);
+          })}
+        </div>
+        {comparar.antes && comparar.despues && comparar.antes !== comparar.despues &&
+          <p className="chico" style={{ marginTop: 8, textAlign: 'center' }}>
+            {cuantos(Math.round(Math.abs(new Date(aUTC(comparar.despues)) - new Date(aUTC(comparar.antes))) / 86400000), 'día', 'días')} entre una y otra</p>}
+      </Modal>}
+  </div>);
+}
+const diaLargoFoto = f => DIAS[new Date(aUTC(f)).getUTCDay()] + ' ' + fmt(f) + '/' + f.slice(2, 4);
+
 /* Ficha → Registro corporal (solo lectura). */
 function RegistroPT({ cliente }) {
   const [d, setD] = useState(null);
@@ -3086,7 +3257,10 @@ function RegistroPT({ cliente }) {
     api('/clientes/' + cliente.id + '/registro').then(setD).catch(e => avisar(e.message, 'mal'));
   }, [cliente.id, avisar]);
   if (!d) return <p className="suave">Cargando...</p>;
-  return <VistaCorporal registros={d.registros} hoy={d.hoy} esPT nombre={cliente.nombre} />;
+  return (<div>
+    <FotosProgreso base={'/api/clientes/' + cliente.id + '/fotos'} hoy={d.hoy} esPT />
+    <VistaCorporal registros={d.registros} hoy={d.hoy} esPT nombre={cliente.nombre} />
+  </div>);
 }
 
 /* ---------- cuestionario (entrenador) ---------- */
@@ -4372,12 +4546,66 @@ function ResumenMes({ cliente, cerrar, perfil }) {
 }
 
 /* ---------- editor de rutina ---------- */
+/* ---------- ordenar los días enteros ----------
+   Lista compacta de los días: se arrastran (compu) o se mueven con las flechas (celular).
+   El día de la semana queda en su lugar y "Día N ..." se renumera, igual que en el servidor. */
+const renumerarDia = (nombre, i) => /^d[ií]a\s*\d+/i.test(nombre || '')
+  ? nombre.replace(/^(d[ií]a\s*)\d+/i, (_, a) => a + (i + 1)) : nombre;
+
+function OrdenDias({ dias, guardar, cerrar }) {
+  const [orden, setOrden] = useState(dias.map(d => d.id));
+  const [guardando, setGuardando] = useState(false);
+  const [encima, setEncima] = useState(null);
+  const arrastra = useRef(null);
+  const sugeridos = dias.map(d => d.dia_sugerido);
+  const cambio = orden.some((id, i) => id !== dias[i].id);
+  function mover(desde, hacia) {
+    if (hacia < 0 || hacia >= orden.length || desde === hacia) return;
+    const x = [...orden]; const [m] = x.splice(desde, 1); x.splice(hacia, 0, m); setOrden(x);
+  }
+  async function listo() {
+    setGuardando(true);
+    try { await guardar(orden); } finally { setGuardando(false); }
+  }
+  return (<Modal titulo="Ordenar los días" cerrar={cerrar}
+    sub="Arrastrá cada día (o usá las flechas) al lugar que quieras. Se mueve con todos sus ejercicios.">
+    <div className="orden-dias">
+      {orden.map((id, i) => {
+        const d = dias.find(x => x.id === id);
+        return (
+          <div key={id} className={'orden-dia' + (encima === i ? ' encima' : '')} draggable
+            onDragStart={e => { arrastra.current = i; e.dataTransfer.effectAllowed = 'move'; }}
+            onDragOver={e => { e.preventDefault(); setEncima(i); }}
+            onDragLeave={() => setEncima(x => (x === i ? null : x))}
+            onDrop={e => { e.preventDefault(); setEncima(null);
+              if (arrastra.current !== null) mover(arrastra.current, i); arrastra.current = null; }}
+            onDragEnd={() => { arrastra.current = null; setEncima(null); }}>
+            <span className="mango" title="Arrastrar">⠿</span>
+            <span className="pos">{i + 1}</span>
+            <div className="que">
+              <b>{renumerarDia(d.nombre, i) || 'Día ' + (i + 1)}</b>
+              <span className="chico">{cuantos(d.items.length, 'ejercicio', 'ejercicios')}</span>
+            </div>
+            {sugeridos[i] && <span className="globo">{sugeridos[i]}</span>}
+            <button className="mini" aria-label={'Subir ' + d.nombre} disabled={i === 0} onClick={() => mover(i, i - 1)}>↑</button>
+            <button className="mini" aria-label={'Bajar ' + d.nombre} disabled={i === orden.length - 1} onClick={() => mover(i, i + 1)}>↓</button>
+          </div>);
+      })}
+    </div>
+    {sugeridos.some(Boolean) &&
+      <p className="chico" style={{ marginTop: 10 }}>Los días de la semana quedan en su lugar: el primero sigue siendo el {sugeridos[0] || 'mismo'}.</p>}
+    <button className="btn" style={{ marginTop: 14 }} disabled={!cambio || guardando} onClick={listo}>
+      {guardando ? 'Guardando...' : 'Guardar el orden'}</button>
+  </Modal>);
+}
+
 function Editor({ id, volver, ejercicios, grupos, recargarEjercicios }) {
   const [r, setR] = useState(null);
   const [ultimos, setUltimos] = useState({});
   const [busq, setBusq] = useState({});
   const [form, setForm] = useState(null);
   const [diaForm, setDiaForm] = useState(null);
+  const [ordenando, setOrdenando] = useState(false);
   const [nombreForm, setNombreForm] = useState(null);
   const arrastrando = useRef(null);
   const { avisar, confirmar } = usarAviso();
@@ -4463,8 +4691,17 @@ function Editor({ id, volver, ejercicios, grupos, recargarEjercicios }) {
     <button className="volver" onClick={volver}>← Volver a la ficha</button>
     <div className="row" style={{ marginBottom: 4 }}>
       <h2 style={{ margin: 0 }}>{r.nombre}</h2>
-      <button className="btn linea chico" onClick={() => setNombreForm(r.nombre)}>Cambiar nombre</button>
+      <div className="acciones">
+        {r.dias.length > 1 && <button className="btn linea chico" onClick={() => setOrdenando(true)}>Ordenar días</button>}
+        <button className="btn linea chico" onClick={() => setNombreForm(r.nombre)}>Cambiar nombre</button>
+      </div>
     </div>
+    {ordenando &&
+      <OrdenDias dias={r.dias} cerrar={() => setOrdenando(false)} guardar={async ids => {
+        try { await api('/rutinas/' + id + '/dias/orden', { method: 'PATCH', body: { ids } });
+          setOrdenando(false); cargar(); avisar('Días reordenados'); }
+        catch (e) { avisar(e.message, 'mal'); }
+      }} />}
     <p className="suave" style={{ marginBottom: 18 }}>
       Tocá un ejercicio para cambiarle series o repeticiones. Arrastralo (o usá las flechas) para reordenar.
     </p>
@@ -4846,6 +5083,7 @@ function EditorPlantilla({ id, volver, ejercicios, grupos, recargarEjercicios, r
   const [busq, setBusq] = useState({});
   const [form, setForm] = useState(null);
   const [diaForm, setDiaForm] = useState(null);
+  const [ordenando, setOrdenando] = useState(false);
   const [nombreForm, setNombreForm] = useState(null);
   const arrastrando = useRef(null);
   const { avisar, confirmar } = usarAviso();
@@ -4922,8 +5160,17 @@ function EditorPlantilla({ id, volver, ejercicios, grupos, recargarEjercicios, r
     <button className="volver" onClick={volver}>← Tus plantillas</button>
     <div className="row" style={{ marginBottom: 4 }}>
       <h2 style={{ margin: 0 }}>{p.nombre}</h2>
-      <button className="btn linea chico" onClick={() => setNombreForm(p.nombre)}>Cambiar nombre</button>
+      <div className="acciones">
+        {p.dias.length > 1 && <button className="btn linea chico" onClick={() => setOrdenando(true)}>Ordenar días</button>}
+        <button className="btn linea chico" onClick={() => setNombreForm(p.nombre)}>Cambiar nombre</button>
+      </div>
     </div>
+    {ordenando &&
+      <OrdenDias dias={p.dias} cerrar={() => setOrdenando(false)} guardar={async ids => {
+        try { await api('/plantillas/' + id + '/dias/orden', { method: 'PATCH', body: { ids } });
+          setOrdenando(false); cargar(); avisar('Días reordenados'); }
+        catch (e) { avisar(e.message, 'mal'); }
+      }} />}
     <p className="suave" style={{ marginBottom: 18 }}>
       Armala una vez y usala con cualquier alumno, ahora o más adelante.
     </p>
@@ -5729,9 +5976,11 @@ function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, on
   const hechas = series.filter(s => s.item_id === item.id);
   const porNumero = {};
   hechas.forEach(s => { porNumero[s.numero || 1] = s; });
-  const extras = hechas.filter(s => (s.numero || 1) > pedidas).length;
+  // Solo las series que pidió el profe. Si ya había anotada alguna de más (de antes, o el
+  // profe bajó las series a mitad de semana), se muestra para que la pueda corregir o borrar.
   const filas = [];
-  for (let n = 1; n <= pedidas + extras + (hechas.length >= pedidas ? 1 : 0); n++) filas.push(n);
+  for (let n = 1; n <= pedidas; n++) filas.push(n);
+  Object.keys(porNumero).map(Number).filter(n => n > pedidas).sort((a, b) => a - b).forEach(n => filas.push(n));
 
   async function guardarNota() {
     setGuardandoNota(true);
@@ -6304,6 +6553,7 @@ function RegistroAlumno({ token, hoy, alGuardar }) {
       {fecha !== hoy && <button className="agregar-nota" style={{ display: 'block', margin: '0 auto' }}
         onClick={() => { setFecha(hoy); setOtroDia(false); }}>Volver a hoy</button>}
     </div>
+    <FotosProgreso base={'/api/alumno/' + token + '/fotos'} hoy={hoy} fecha={fecha} />
     {!regs ? <p className="suave">Cargando...</p>
       : <VistaCorporal registros={regs} hoy={hoy} editar={x => { setFecha(x); setOtroDia(true); window.scrollTo(0, 0); }} />}
   </div>);
