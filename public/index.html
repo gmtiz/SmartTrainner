@@ -662,6 +662,19 @@
     border-radius:var(--r-chico);font-size:13.5px;font-weight:600;
   }
   .ej.en-bloque{border-left:3px solid var(--acento);padding-left:12px}
+  .cabeza-bloque.con-acciones{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .cabeza-bloque.con-acciones .btn.chico{padding:5px 10px;font-size:12.5px}
+  .tipos-serie{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+  .tipo-serie{
+    text-align:left;padding:10px 12px;border:1.5px solid var(--borde);border-radius:var(--r-chico);
+    background:var(--hoja);color:var(--tinta);font-family:inherit;cursor:pointer;
+  }
+  .tipo-serie b{display:block;font-family:var(--tit),sans-serif;font-size:14.5px}
+  .tipo-serie span{font-size:12.5px;color:var(--gris)}
+  .tipo-serie:hover{border-color:var(--acento)}
+  .tipo-serie.elegido{border-color:var(--acento);background:var(--suave)}
+  .sel-alumno .orden-serie{margin-left:auto}
+  @media (max-width:420px){.tipos-serie{grid-template-columns:1fr}}
 
   /* ---------- modo entrenando ---------- */
   .entreno-cab{display:flex;align-items:center;gap:10px;margin-bottom:10px}
@@ -1179,6 +1192,21 @@ function resumenUltima(u) {
 const DESCANSOS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
 const DESCANSO_SIN_DATO = 90;   // el temporizador del alumno usa esto si el profe no cargó pausa
 
+/* Series especiales: los ejercicios de un bloque se hacen seguidos y se descansa al terminar la vuelta.
+   El servidor repite estas reglas en TIPOS_BLOQUE. Un bloque sin tipo (los viejos) es superserie. */
+const TIPOS_SERIE = [
+  { id: 'biserie', nombre: 'Biserie', min: 2, max: 2, ayuda: '2 ejercicios seguidos, en general del mismo grupo muscular.' },
+  { id: 'triserie', nombre: 'Triserie', min: 3, max: 3, ayuda: '3 ejercicios seguidos, sin pausa entre ellos.' },
+  { id: 'superserie', nombre: 'Superserie', min: 2, max: 6, ayuda: 'De 2 a 6 ejercicios seguidos.' },
+  { id: 'antagonista', nombre: 'Superserie antagonista', min: 2, max: 2,
+    ayuda: '2 ejercicios de músculos opuestos: pecho y espalda, bíceps y tríceps...' },
+];
+const tipoSerie = t => TIPOS_SERIE.find(x => x.id === t) || TIPOS_SERIE[2];
+const nombreBloque = it => tipoSerie(it.bloque_tipo).nombre + ' ' + it.bloque;
+const cuantosSerie = t => t.min === t.max ? t.min + ' ejercicios' : 'de ' + t.min + ' a ' + t.max + ' ejercicios';
+// La cabecera de un bloque va antes del primero de sus ejercicios.
+const empiezaBloque = (items, j) => !!items[j].bloque && (j === 0 || items[j - 1].bloque !== items[j].bloque);
+
 // "A1", "A2"... para los ejercicios de cada superserie, en el orden del día.
 function etiquetasBloque(items) {
   const cuenta = {}, r = {};
@@ -1213,7 +1241,7 @@ function CamposPrescripcion({ form, setForm }) {
           {form.descanso != null && form.descanso !== '' && !DESCANSOS.includes(Number(form.descanso)) &&
             <option value={form.descanso}>{fmtDescanso(Number(form.descanso))}</option>}
         </select></label>
-      <label>Superserie
+      <label>Serie especial
         <select value={form.bloque || ''} onChange={set('bloque')}>
           <option value="">No, va sola</option>
           {['A', 'B', 'C', 'D', 'E', 'F'].map(b => <option key={b} value={b}>Bloque {b}</option>)}
@@ -1225,7 +1253,8 @@ function CamposPrescripcion({ form, setForm }) {
       <label>Tempo<input value={form.tempo || ''} maxLength={15} onChange={set('tempo')} placeholder="3-1-1-0" /></label>
     </div>
     <p className="chico" style={{ marginTop: -6, marginBottom: 14 }}>
-      Los ejercicios del mismo bloque se hacen seguidos y la pausa va al terminar la vuelta.</p>
+      Los ejercicios del mismo bloque (biserie, triserie, superserie) se hacen seguidos y la pausa va al terminar
+      la vuelta. Para armarla de una, usá "Serie especial" en el día.</p>
   </div>);
 }
 // Lo que se manda al servidor desde el formulario.
@@ -4565,6 +4594,74 @@ function ResumenMes({ cliente, cerrar, perfil }) {
 const renumerarDia = (nombre, i) => /^d[ií]a\s*\d+/i.test(nombre || '')
   ? nombre.replace(/^(d[ií]a\s*)\d+/i, (_, a) => a + (i + 1)) : nombre;
 
+/* Armar, cambiar o deshacer una serie especial (biserie, triserie, superserie o antagonista) en un día.
+   base: '/dias/' (rutina) o '/plantilla-dias/' (plantilla). letra: el bloque que se edita, o nada si es nuevo. */
+function ModalSerieEspecial({ base, dia, letra, cerrar, alTerminar }) {
+  const delBloque = letra ? dia.items.filter(x => x.bloque === letra) : [];
+  const [tipo, setTipo] = useState(letra ? tipoSerie(delBloque[0] && delBloque[0].bloque_tipo).id : 'triserie');
+  const [elegidos, setElegidos] = useState(delBloque.map(x => x.id));
+  const [guardando, setGuardando] = useState(false);
+  const { avisar } = usarAviso();
+  const t = tipoSerie(tipo);
+  const etiquetas = etiquetasBloque(dia.items);
+  const listo = elegidos.length >= t.min && elegidos.length <= t.max;
+  function tocar(id, si) {
+    setElegidos(si ? [...elegidos.filter(x => x !== id), id] : elegidos.filter(x => x !== id));
+  }
+  async function guardar() {
+    setGuardando(true);
+    try {
+      await api(base + dia.id + '/bloques', { method: 'POST', body: { tipo, ids: elegidos, letra: letra || undefined } });
+      avisar(letra ? 'Serie actualizada' : t.nombre + ' armada'); alTerminar(); cerrar();
+    } catch (e) { avisar(e.message, 'mal'); } finally { setGuardando(false); }
+  }
+  async function deshacer() {
+    setGuardando(true);
+    try {
+      await api(base + dia.id + '/bloques/' + letra, { method: 'DELETE' });
+      avisar('Listo, los ejercicios quedaron sueltos'); alTerminar(); cerrar();
+    } catch (e) { avisar(e.message, 'mal'); } finally { setGuardando(false); }
+  }
+  const faltan = t.min - elegidos.length, sobran = elegidos.length - t.max;
+  return (<Modal titulo={letra ? 'Serie especial ' + letra : 'Nueva serie especial'} cerrar={cerrar}
+    sub="Los ejercicios se hacen uno atrás del otro y se descansa al terminar la vuelta. Ahorra tiempo de entrenamiento.">
+    <div className="tipos-serie" role="radiogroup" aria-label="Tipo de serie">
+      {TIPOS_SERIE.map(x => (
+        <button key={x.id} type="button" role="radio" aria-checked={tipo === x.id}
+          className={'tipo-serie' + (tipo === x.id ? ' elegido' : '')} onClick={() => setTipo(x.id)}>
+          <b>{x.nombre}</b><span>{cuantosSerie(x)}</span></button>))}
+    </div>
+    <p className="chico" style={{ marginBottom: 12 }}>{t.ayuda}</p>
+    <b style={{ fontSize: 14.5 }}>Elegí los ejercicios, en el orden en que se hacen</b>
+    <div className="lista" style={{ marginBottom: 8, maxHeight: 300, overflow: 'auto' }}>
+      {dia.items.map(it => {
+        const pos = elegidos.indexOf(it.id);
+        const otro = it.bloque && it.bloque !== letra;
+        return (
+          <label className="sel-alumno" key={it.id}>
+            <input type="checkbox" checked={pos >= 0}
+              disabled={pos < 0 && elegidos.length >= t.max}
+              onChange={e => tocar(it.id, e.target.checked)} />
+            <span>{it.ejercicio}
+              {otro && <span className="chico"> · hoy en {nombreBloque(it)}</span>}</span>
+            {pos >= 0 && <span className="etiqueta-bloque orden-serie">{(letra || '') + (pos + 1)}</span>}
+          </label>);
+      })}
+    </div>
+    <p className="chico" style={{ marginBottom: 14 }}>
+      {faltan > 0 ? 'Elegí ' + (faltan === 1 ? '1 ejercicio más.' : faltan + ' ejercicios más.')
+        : sobran > 0 ? 'Sobran ' + sobran + ': una ' + t.nombre.toLowerCase() + ' lleva ' + cuantosSerie(t) + '.'
+        : 'Quedan seguidos en la rutina, en el lugar del primero de ellos.'}
+      {dia.items.some(x => x.bloque && x.bloque !== letra && elegidos.includes(x.id)) &&
+        ' Los que estaban en otra serie se pasan a esta.'}</p>
+    <button className="btn" disabled={!listo || guardando} onClick={guardar}>
+      {guardando ? 'Guardando...' : letra ? 'Guardar cambios' : 'Armar ' + t.nombre.toLowerCase()}</button>
+    {letra &&
+      <button className="btn linea" style={{ marginTop: 8 }} disabled={guardando} onClick={deshacer}>
+        Deshacer la serie</button>}
+  </Modal>);
+}
+
 function OrdenDias({ dias, guardar, cerrar }) {
   const [orden, setOrden] = useState(dias.map(d => d.id));
   const [guardando, setGuardando] = useState(false);
@@ -4618,6 +4715,7 @@ function Editor({ id, volver, ejercicios, grupos, recargarEjercicios }) {
   const [busq, setBusq] = useState({});
   const [form, setForm] = useState(null);
   const [diaForm, setDiaForm] = useState(null);
+  const [serieForm, setSerieForm] = useState(null);   // { dia, letra } de la serie especial que se arma
   const [ordenando, setOrdenando] = useState(false);
   const [nombreForm, setNombreForm] = useState(null);
   const arrastrando = useRef(null);
@@ -4729,13 +4827,23 @@ function Editor({ id, volver, ejercicios, grupos, recargarEjercicios }) {
             <h3>{d.nombre || 'Día ' + (i + 1)}</h3>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               {d.dia_sugerido && <span className="globo">{d.dia_sugerido}</span>}
+              {d.items.length > 1 &&
+                <button className="btn linea chico" onClick={() => setSerieForm({ dia: d, letra: null })}
+                  title="Agrupar ejercicios en biserie, triserie o superserie">+ Serie especial</button>}
               <button className="btn linea chico" onClick={() => setDiaForm(d)}>Editar día</button>
             </div>
           </div>
 
           {!d.items.length && <p className="suave" style={{ margin: '10px 0' }}>Sin ejercicios todavía.</p>}
-          {d.items.map((it, idx) => (
-            <div className="ej" key={it.id} draggable
+          {d.items.map((it, idx) => (<React.Fragment key={it.id}>
+            {empiezaBloque(d.items, idx) &&
+              <div className="cabeza-bloque con-acciones">
+                <span>{nombreBloque(it)} · {d.items.filter(x => x.bloque === it.bloque).length} ejercicios seguidos,
+                  pausa al terminar la vuelta</span>
+                <button className="btn linea chico" onClick={() => setSerieForm({ dia: d, letra: it.bloque })}>
+                  Cambiar</button>
+              </div>}
+            <div className={'ej' + (it.bloque ? ' en-bloque' : '')} draggable
               onDragStart={() => { arrastrando.current = { dia: d.id, idx }; }}
               onDragOver={e => e.preventDefault()}
               onDrop={e => { e.preventDefault();
@@ -4745,7 +4853,7 @@ function Editor({ id, volver, ejercicios, grupos, recargarEjercicios }) {
                 <div style={{ display: 'flex', gap: 4 }}>
                   <span className="mango" title="Arrastrar">⠿</span>
                   <div>
-                    {etiquetas[it.id] && <span className="etiqueta-bloque" title="Superserie">{etiquetas[it.id]}</span>}
+                    {etiquetas[it.id] && <span className="etiqueta-bloque" title={nombreBloque(it)}>{etiquetas[it.id]}</span>}
                     <b>{it.ejercicio}</b>
                     <Prescripcion item={it} />
                     {it.video_url
@@ -4773,7 +4881,7 @@ function Editor({ id, volver, ejercicios, grupos, recargarEjercicios }) {
                   </div>
                 </div>
               </div>
-            </div>))}
+            </div></React.Fragment>))}
 
           <label style={{ marginTop: 14 }}>Buscar en tu banco
             <input value={q} placeholder="Escribí el nombre..." autoComplete="off"
@@ -4794,6 +4902,10 @@ function Editor({ id, volver, ejercicios, grupos, recargarEjercicios }) {
 
     <button className="btn linea" onClick={() => setDiaForm({ nombre: 'Día ' + (r.dias.length + 1), dia_sugerido: '' })}>
       Agregar otro día</button>
+
+    {serieForm &&
+      <ModalSerieEspecial base="/dias/" dia={serieForm.dia} letra={serieForm.letra}
+        cerrar={() => setSerieForm(null)} alTerminar={cargar} />}
 
     {form &&
       <Modal titulo={form.titulo}
@@ -5096,6 +5208,7 @@ function EditorPlantilla({ id, volver, ejercicios, grupos, recargarEjercicios, r
   const [busq, setBusq] = useState({});
   const [form, setForm] = useState(null);
   const [diaForm, setDiaForm] = useState(null);
+  const [serieForm, setSerieForm] = useState(null);   // { dia, letra } de la serie especial que se arma
   const [ordenando, setOrdenando] = useState(false);
   const [nombreForm, setNombreForm] = useState(null);
   const arrastrando = useRef(null);
@@ -5198,12 +5311,22 @@ function EditorPlantilla({ id, volver, ejercicios, grupos, recargarEjercicios, r
             <h3>{d.nombre || 'Día ' + (i + 1)}</h3>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
               {d.dia_sugerido && <span className="globo">{d.dia_sugerido}</span>}
+              {d.items.length > 1 &&
+                <button className="btn linea chico" onClick={() => setSerieForm({ dia: d, letra: null })}
+                  title="Agrupar ejercicios en biserie, triserie o superserie">+ Serie especial</button>}
               <button className="btn linea chico" onClick={() => setDiaForm(d)}>Editar día</button>
             </div>
           </div>
           {!d.items.length && <p className="suave" style={{ margin: '10px 0' }}>Sin ejercicios todavía.</p>}
-          {d.items.map((it, idx) => (
-            <div className="ej" key={it.id} draggable
+          {d.items.map((it, idx) => (<React.Fragment key={it.id}>
+            {empiezaBloque(d.items, idx) &&
+              <div className="cabeza-bloque con-acciones">
+                <span>{nombreBloque(it)} · {d.items.filter(x => x.bloque === it.bloque).length} ejercicios seguidos,
+                  pausa al terminar la vuelta</span>
+                <button className="btn linea chico" onClick={() => setSerieForm({ dia: d, letra: it.bloque })}>
+                  Cambiar</button>
+              </div>}
+            <div className={'ej' + (it.bloque ? ' en-bloque' : '')} draggable
               onDragStart={() => { arrastrando.current = { dia: d.id, idx }; }}
               onDragOver={e => e.preventDefault()}
               onDrop={e => { e.preventDefault();
@@ -5213,7 +5336,7 @@ function EditorPlantilla({ id, volver, ejercicios, grupos, recargarEjercicios, r
                 <div style={{ display: 'flex', gap: 4 }}>
                   <span className="mango">⠿</span>
                   <div>
-                    {etiquetas[it.id] && <span className="etiqueta-bloque" title="Superserie">{etiquetas[it.id]}</span>}
+                    {etiquetas[it.id] && <span className="etiqueta-bloque" title={nombreBloque(it)}>{etiquetas[it.id]}</span>}
                     <b>{it.ejercicio}</b>{it.nota && <div className="chico">{it.nota}</div>}
                     <Prescripcion item={it} />
                   </div>
@@ -5233,7 +5356,7 @@ function EditorPlantilla({ id, volver, ejercicios, grupos, recargarEjercicios, r
                   </div>
                 </div>
               </div>
-            </div>))}
+            </div></React.Fragment>))}
 
           <label style={{ marginTop: 14 }}>Buscar en tu banco
             <input value={q} placeholder="Escribí el nombre..." autoComplete="off"
@@ -5254,6 +5377,10 @@ function EditorPlantilla({ id, volver, ejercicios, grupos, recargarEjercicios, r
 
     <button className="btn linea" onClick={() => setDiaForm({ nombre: 'Día ' + (p.dias.length + 1), dia_sugerido: '' })}>
       Agregar otro día</button>
+
+    {serieForm &&
+      <ModalSerieEspecial base="/plantilla-dias/" dia={serieForm.dia} letra={serieForm.letra}
+        cerrar={() => setSerieForm(null)} alTerminar={cargar} />}
 
     {form &&
       <Modal titulo={form.titulo} cerrar={() => setForm(null)}>
@@ -6005,7 +6132,7 @@ function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, on
     <div className={'ej' + (etiqueta ? ' en-bloque' : '')}>
       <div className="ej-top">
         <div>
-          {etiqueta && <span className="etiqueta-bloque" title="Superserie">{etiqueta}</span>}
+          {etiqueta && <span className="etiqueta-bloque" title={nombreBloque(item)}>{etiqueta}</span>}
           <b>{item.ejercicio}</b>
           {item.video_url &&
             <div><a className="video" href={item.video_url} target="_blank" rel="noopener">Ver el video</a></div>}
@@ -6209,7 +6336,7 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
 
       {it.bloque &&
         <div className="cabeza-bloque" style={{ marginTop: 0, marginBottom: 8 }}>
-          Superserie {it.bloque}: {items.filter(x => x.bloque === it.bloque).map(x => x.ejercicio).join(' + ')}</div>}
+          {nombreBloque(it)}: {items.filter(x => x.bloque === it.bloque).map(x => x.ejercicio).join(' + ')}</div>}
 
       <div className="dia">
         <EjercicioAlumno key={it.id} item={it} series={series} observacion={obsDe(it)} etiqueta={etiquetas[it.id]}
@@ -6962,9 +7089,10 @@ function VistaAlumno({ token }) {
                   onClick={() => empezar(dia)}>{ses ? 'Volver a entrenar este día' : 'Empezar a entrenar'}</button>}
               {dia.items.map((it, j) => (
                 <React.Fragment key={it.id}>
-                  {it.bloque && (j === 0 || dia.items[j - 1].bloque !== it.bloque) &&
+                  {empiezaBloque(dia.items, j) &&
                     <div className="cabeza-bloque">
-                      Superserie {it.bloque}: hacé estos ejercicios seguidos y descansá al terminar la vuelta.</div>}
+                      {nombreBloque(it)}: hacé estos {dia.items.filter(x => x.bloque === it.bloque).length} ejercicios
+                      seguidos, sin pausa entre ellos, y descansá al terminar la vuelta.</div>}
                   <EjercicioAlumno item={it} series={d.series || []} etiqueta={etiquetas[it.id]}
                     observacion={obsDe(it)} soloLectura={d.semana !== d.semana_en_curso}
                     ultima={ultimaDe(it)} notaProfe={notaDe(it)}

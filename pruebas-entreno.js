@@ -145,6 +145,97 @@ check('el Excel lleva los entrenamientos', (await call('/exportar', { token: pt 
 check('un link inválido no cierra nada', (await call('/alumno/ffffffffffffffff/sesion', { method: 'POST',
   body: { dia_id: diaA.id, esfuerzo: 3 } })).status === 404);
 
+console.log('\n== SERIES ESPECIALES (BISERIE, TRISERIE, SUPERSERIE, ANTAGONISTA) ==');
+const press = (await call('/ejercicios', { method: 'POST', token: pt, body: { nombre: 'Press ' + s } })).data;
+const rutS = (await call('/clientes/' + al.id + '/rutinas', { method: 'POST', token: pt,
+  body: { nombre: 'Series ' + s, dias: [{ nombre: 'Torso' }] } })).data;
+const dS = rutS.dias[0];
+const nuevo = async (ej, extra) => (await call('/dias/' + dS.id + '/items', { method: 'POST', token: pt,
+  body: Object.assign({ ejercicio_id: ej.id, series: '3', reps: '10' }, extra || {}) })).data.id;
+const e1 = await nuevo(sent), e2 = await nuevo(remo), e3 = await nuevo(press), e4 = await nuevo(sent), e5 = await nuevo(remo);
+const bloq = body => call('/dias/' + dS.id + '/bloques', { method: 'POST', token: pt, body });
+const itemsS = async () => (await call('/rutinas/' + rutS.id, { token: pt })).data.dias[0].items;
+check('sin tipo se rechaza', (await bloq({ ids: [e1, e2] })).status === 400);
+check('tipo inventado se rechaza', (await bloq({ tipo: 'cuatriserie', ids: [e1, e2] })).status === 400);
+check('triserie con 2 ejercicios se rechaza', (await bloq({ tipo: 'triserie', ids: [e1, e2] })).status === 400);
+check('biserie con 3 ejercicios se rechaza', (await bloq({ tipo: 'biserie', ids: [e1, e2, e3] })).status === 400);
+check('antagonista con 1 ejercicio se rechaza', (await bloq({ tipo: 'antagonista', ids: [e1] })).status === 400);
+check('ejercicio repetido se rechaza', (await bloq({ tipo: 'biserie', ids: [e1, e1] })).status === 400);
+check('ejercicio de otro día se rechaza', (await bloq({ tipo: 'biserie', ids: [e1, i1.id] })).status === 400);
+check('otra cuenta no puede armar series en el día', (await call('/dias/' + dS.id + '/bloques', { method: 'POST', token: otro,
+  body: { tipo: 'biserie', ids: [e1, e2] } })).status === 404);
+check('ningún rechazo armó bloques', (await itemsS()).every(x => !x.bloque));
+
+// Triserie con el 2°, el 5° y el 3° (en ese orden): quedan seguidos donde estaba el 2°.
+let rb = await bloq({ tipo: 'triserie', ids: [e2, e5, e3] });
+check('se arma la triserie con la primera letra libre', rb.status === 200 && rb.data.letra === 'A');
+let its = await itemsS();
+check('la triserie queda seguida y en el orden elegido', its.map(x => x.id).join() === [e1, e2, e5, e3, e4].join());
+check('los tres llevan bloque A y tipo triserie',
+  its.filter(x => x.bloque === 'A' && x.bloque_tipo === 'triserie').map(x => x.id).sort().join() === [e2, e3, e5].sort().join());
+rb = await bloq({ tipo: 'antagonista', ids: [e1, e4] });
+check('una antagonista usa la letra siguiente', rb.data.letra === 'B');
+its = await itemsS();
+check('la antagonista queda seguida al principio', its.map(x => x.id).join() === [e1, e4, e2, e5, e3].join());
+check('lleva el tipo antagonista', its.filter(x => x.bloque === 'B').every(x => x.bloque_tipo === 'antagonista'));
+
+// Rearmar el bloque A como superserie de 2: el que sale queda suelto.
+rb = await bloq({ tipo: 'superserie', ids: [e2, e3], letra: 'A' });
+its = await itemsS();
+const it5 = its.find(x => x.id === e5);
+check('rearmar cambia el tipo de todo el bloque', rb.status === 200 && its.filter(x => x.bloque === 'A').every(x => x.bloque_tipo === 'superserie'));
+check('el que sale del bloque queda suelto y sin tipo', !it5.bloque && !it5.bloque_tipo);
+// Pasar un ejercicio de la antagonista B a una biserie nueva: B se queda con uno solo y se deshace.
+rb = await bloq({ tipo: 'biserie', ids: [e4, e5] });
+its = await itemsS();
+check('la biserie nueva toma una letra libre', rb.status === 200 && ['B', 'C'].includes(rb.data.letra));
+check('el bloque que quedó con un solo ejercicio se deshace', !its.find(x => x.id === e1).bloque);
+const letraBi = rb.data.letra;
+
+// Editar un ejercicio sin tocar el bloque conserva el tipo; cambiarlo de bloque toma el del nuevo.
+await call('/items/' + e4, { method: 'PATCH', token: pt, body: { series: '4', reps: '8', descanso: 60 } });
+its = await itemsS();
+check('editar sin tocar el bloque conserva el tipo', its.find(x => x.id === e4).bloque_tipo === 'biserie');
+await call('/items/' + e4, { method: 'PATCH', token: pt, body: { series: '4', reps: '8', bloque: 'A' } });
+its = await itemsS();
+check('pasarlo a otro bloque le da el tipo de ese bloque', its.find(x => x.id === e4).bloque_tipo === 'superserie');
+await call('/items/' + e4, { method: 'PATCH', token: pt, body: { series: '4', reps: '8', bloque: '' } });
+its = await itemsS();
+check('sacarlo del bloque le borra el tipo', !its.find(x => x.id === e4).bloque && !its.find(x => x.id === e4).bloque_tipo);
+check('cambiar el tipo de un ejercicio cambia el de todo su bloque',
+  (await call('/items/' + e2, { method: 'PATCH', token: pt, body: { series: '3', reps: '10', bloque_tipo: 'antagonista' } })).status === 200
+  && (await itemsS()).filter(x => x.bloque === 'A').every(x => x.bloque_tipo === 'antagonista'));
+check('un tipo de serie inválido en el ejercicio se rechaza',
+  (await call('/items/' + e2, { method: 'PATCH', token: pt, body: { bloque_tipo: 'otra' } })).status === 400);
+// Agregar un ejercicio a un bloque existente sin tipo hereda el del bloque.
+const e6 = await nuevo(press, { bloque: 'A' });
+check('un ejercicio nuevo en un bloque hereda su tipo', (await itemsS()).find(x => x.id === e6).bloque_tipo === 'antagonista');
+
+// Deshacer.
+check('otra cuenta no puede deshacer', (await call('/dias/' + dS.id + '/bloques/A', { method: 'DELETE', token: otro })).status === 404);
+check('deshacer la serie', (await call('/dias/' + dS.id + '/bloques/' + letraBi, { method: 'DELETE', token: pt })).status === 200);
+its = await itemsS();
+check('sus ejercicios quedan sueltos', its.every(x => x.bloque !== letraBi && (x.bloque || !x.bloque_tipo)));
+
+// Las copias llevan el tipo.
+rb = await bloq({ tipo: 'triserie', ids: [e1, e4, e5] });
+const plS = (await call('/rutinas/' + rutS.id + '/plantilla', { method: 'POST', token: pt, body: { nombre: 'Series ' + s } })).data;
+const pIts = plS.dias[0].items;
+check('la plantilla lleva los tipos', pIts.filter(x => x.bloque_tipo === 'triserie').length === 3
+  && pIts.filter(x => x.bloque_tipo === 'antagonista').length === 3);
+const pdS = plS.dias[0].id;
+check('en la plantilla también se arman series', (await call('/plantilla-dias/' + pdS + '/bloques', { method: 'POST', token: pt,
+  body: { tipo: 'biserie', ids: [pIts[0].id, pIts[1].id], letra: 'A' } })).status === 200);
+const pIts2 = (await call('/plantillas/' + plS.id, { token: pt })).data.dias[0].items;
+check('y se rearman con su tipo', pIts2.filter(x => x.bloque === 'A').length === 2 && pIts2.filter(x => x.bloque === 'A').every(x => x.bloque_tipo === 'biserie'));
+check('y se deshacen', (await call('/plantilla-dias/' + pdS + '/bloques/A', { method: 'DELETE', token: pt })).status === 200);
+const dupS = (await call('/rutinas/' + rutS.id + '/duplicar', { method: 'POST', token: pt, body: { cliente_id: al.id } })).data;
+check('duplicar la rutina lleva los tipos', dupS.dias[0].items.filter(x => x.bloque_tipo === 'triserie').length === 3);
+const tokS = (await call('/clientes/' + al.id, { token: pt })).data.token;
+const vistaAl = (await call('/alumno/' + (tokS || tok))).data;
+check('el alumno recibe el tipo de serie', JSON.stringify(vistaAl).includes('"bloque_tipo":"triserie"'));
+check('el Excel lleva el tipo de serie', (await call('/exportar', { token: pt })).data.rutinas.some(x => x.tipo_serie === 'triserie'));
+
 console.log(`\n===== ${ok} pruebas OK, ${fail} fallas =====`);
 process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

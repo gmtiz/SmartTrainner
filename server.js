@@ -346,6 +346,9 @@ const COLUMNAS = [
   ['plantilla_items', 'intensidad', 'TEXT'],
   ['plantilla_items', 'tempo', 'TEXT'],
   ['plantilla_items', 'bloque', 'TEXT'],
+  // Tipo de serie especial del bloque: biserie, triserie, superserie o antagonista (TIPOS_BLOQUE).
+  ['rutina_items', 'bloque_tipo', 'TEXT'],
+  ['plantilla_items', 'bloque_tipo', 'TEXT'],
   // Registro corporal: además del peso, cintura y cuello. "origen" dice si lo cargó
   // el alumno o salió del cuestionario. El peso puede quedar vacío si solo midió.
   ['seguimiento', 'cintura', 'REAL'],
@@ -513,11 +516,20 @@ const SEMANAS_MAX = 24;   // duración máxima de un programa por semanas
 // Texto corto de un campo libre, sin caracteres de control.
 const textoLimpio = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, max);
 
-/* Prescripción de un ejercicio: descanso, intensidad, tempo y superserie.
+/* Prescripción de un ejercicio: descanso, intensidad, tempo y serie especial (bloque y tipo).
    Devuelve { error } o { valores }. Lo que no viene en el pedido queda afuera,
    así al editar se respeta lo que ya estaba. */
 const BLOQUES = ['A', 'B', 'C', 'D', 'E', 'F'];
-const EXTRAS = ['descanso', 'intensidad', 'tempo', 'bloque'];
+/* Series especiales: los ejercicios de un bloque se hacen seguidos y se descansa al terminar
+   la vuelta. El tipo le pone nombre al bloque y fija cuántos ejercicios lleva.
+   Un bloque sin tipo (los viejos) se muestra como superserie. */
+const TIPOS_BLOQUE = {
+  biserie:     { nombre: 'Biserie', min: 2, max: 2 },
+  triserie:    { nombre: 'Triserie', min: 3, max: 3 },
+  superserie:  { nombre: 'Superserie', min: 2, max: 6 },
+  antagonista: { nombre: 'Superserie antagonista', min: 2, max: 2 },
+};
+const EXTRAS = ['descanso', 'intensidad', 'tempo', 'bloque', 'bloque_tipo'];
 function revisarPrescripcion(b) {
   b = b || {};
   const valores = {};
@@ -539,10 +551,16 @@ function revisarPrescripcion(b) {
     const t = String(b.bloque == null ? '' : b.bloque).trim().toUpperCase();
     if (t && !BLOQUES.includes(t)) return { error: 'La superserie tiene que ser una letra de la A a la F.' };
     valores.bloque = t || null;
+    if (!valores.bloque) valores.bloque_tipo = null;   // sin bloque no hay tipo
+  }
+  if (b.bloque_tipo !== undefined && valores.bloque_tipo === undefined) {
+    const t = String(b.bloque_tipo == null ? '' : b.bloque_tipo).trim().toLowerCase();
+    if (t && !TIPOS_BLOQUE[t]) return { error: 'El tipo de serie tiene que ser biserie, triserie, superserie o superserie antagonista.' };
+    valores.bloque_tipo = t || null;
   }
   return { valores };
 }
-// Los cuatro valores para un INSERT (lo que no vino, vacío).
+// Los valores de EXTRAS para un INSERT (lo que no vino, vacío).
 const extrasDe = x => EXTRAS.map(k => (x && x[k] !== undefined ? x[k] : null));
 
 /* Un link de video tiene que ser un link, no código.
@@ -1157,10 +1175,11 @@ const data = {
     const id = uid();
     await data.run(
       `INSERT INTO rutina_items (id, cuenta_id, dia_id, ejercicio_id, orden, series, reps, nota, peso_sugerido,
-                                 descanso, intensidad, tempo, bloque)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                                 descanso, intensidad, tempo, bloque, bloque_tipo)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, cuentaId, diaId, ejercicio_id, n, series || null, reps || null, nota || null,
        peso_sugerido || null, ...extrasDe(b)]);
+    await data.alinearBloque('rutina_items', cuentaId, id, b.bloque_tipo !== undefined);
     return { id };
   },
 
@@ -1169,13 +1188,17 @@ const data = {
     const { series, reps, nota, peso_sugerido } = b;
     const it = (await data.q('SELECT * FROM rutina_items WHERE id = ? AND cuenta_id = ?', [id, cuentaId]))[0];
     if (!it) return false;
+    const tipoPedido = b.bloque_tipo !== undefined;
+    // Si pasa a otro bloque sin decir el tipo, toma el del bloque nuevo.
+    if (b.bloque !== undefined && (b.bloque || null) !== (it.bloque || null) && !tipoPedido) b = { ...b, bloque_tipo: null };
     await data.run(
       `UPDATE rutina_items SET series = ?, reps = ?, nota = ?, peso_sugerido = ?,
-                               descanso = ?, intensidad = ?, tempo = ?, bloque = ?
+                               descanso = ?, intensidad = ?, tempo = ?, bloque = ?, bloque_tipo = ?
         WHERE id = ? AND cuenta_id = ?`,
       [series || null, reps || null, nota || null,
        peso_sugerido === '' ? null : (peso_sugerido || null),
        ...EXTRAS.map(k => (b[k] !== undefined ? b[k] : it[k])), id, cuentaId]);
+    await data.alinearBloque('rutina_items', cuentaId, id, tipoPedido);
     return true;
   },
 
@@ -1201,6 +1224,89 @@ const data = {
       await data.run('UPDATE rutina_items SET orden = ? WHERE id = ? AND dia_id = ? AND cuenta_id = ?',
         [orden++, id, diaId, cuentaId]);
     }
+    return true;
+  },
+
+  /* Series especiales (biserie, triserie, superserie, antagonista). Todo el bloque comparte el tipo:
+     si se pidió un tipo para este ejercicio, pasa a todo su bloque; si no, lo toma de sus compañeros.
+     `tabla` es rutina_items o plantilla_items (nunca viene del pedido). */
+  async alinearBloque(tabla, cuentaId, itemId, tipoPedido) {
+    const it = (await data.q(`SELECT dia_id, bloque, bloque_tipo FROM ${tabla} WHERE id = ? AND cuenta_id = ?`,
+      [itemId, cuentaId]))[0];
+    if (!it) return;
+    if (!it.bloque) {
+      if (it.bloque_tipo) await data.run(`UPDATE ${tabla} SET bloque_tipo = NULL WHERE id = ? AND cuenta_id = ?`, [itemId, cuentaId]);
+      return;
+    }
+    if (tipoPedido && it.bloque_tipo) {
+      await data.run(`UPDATE ${tabla} SET bloque_tipo = ? WHERE dia_id = ? AND bloque = ? AND cuenta_id = ?`,
+        [it.bloque_tipo, it.dia_id, it.bloque, cuentaId]);
+      return;
+    }
+    const otro = (await data.q(
+      `SELECT bloque_tipo FROM ${tabla} WHERE dia_id = ? AND bloque = ? AND cuenta_id = ? AND id <> ? AND bloque_tipo IS NOT NULL LIMIT 1`,
+      [it.dia_id, it.bloque, cuentaId, itemId]))[0];
+    if (otro && otro.bloque_tipo !== it.bloque_tipo)
+      await data.run(`UPDATE ${tabla} SET bloque_tipo = ? WHERE id = ? AND cuenta_id = ?`, [otro.bloque_tipo, itemId, cuentaId]);
+  },
+
+  /* Armar (o rearmar) una serie especial en un día: { tipo, ids, letra }.
+     Sin letra usa la primera libre; con letra rearma ese bloque. Los ejercicios del bloque
+     quedan seguidos, en el orden de ids, donde estaba el primero de ellos.
+     Devuelve null si no está el día, { error } o { letra }. */
+  async armarBloque(tipoDia, cuentaId, diaId, b) {
+    const tabla = tipoDia === 'plantilla' ? 'plantilla_items' : 'rutina_items';
+    const dia = tipoDia === 'plantilla' ? await data.plantillaDia(cuentaId, diaId) : await data.dia(cuentaId, diaId);
+    if (!dia) return null;
+    b = b || {};
+    const tipo = String(b.tipo || '').trim().toLowerCase();
+    const regla = TIPOS_BLOQUE[tipo];
+    if (!regla) return { error: 'Elegí el tipo: biserie, triserie, superserie o superserie antagonista.' };
+    const items = await data.q(`SELECT id, bloque, bloque_tipo FROM ${tabla} WHERE dia_id = ? AND cuenta_id = ? ORDER BY orden`,
+      [diaId, cuentaId]);
+    const ids = Array.isArray(b.ids) ? b.ids.map(String) : [];
+    if (new Set(ids).size !== ids.length || ids.some(id => !items.find(x => x.id === id)))
+      return { error: 'Los ejercicios tienen que ser de este día, una vez cada uno. Recargá la página.' };
+    if (ids.length < regla.min || ids.length > regla.max)
+      return { error: regla.min === regla.max
+        ? `Una ${regla.nombre.toLowerCase()} lleva ${regla.min} ejercicios.`
+        : `Una ${regla.nombre.toLowerCase()} lleva de ${regla.min} a ${regla.max} ejercicios.` };
+    let letra = b.letra ? String(b.letra).trim().toUpperCase() : null;
+    if (letra && !BLOQUES.includes(letra)) return { error: 'Ese bloque no existe.' };
+    if (!letra) {
+      const usadas = new Set(items.filter(x => x.bloque && !ids.includes(x.id)).map(x => x.bloque));
+      letra = BLOQUES.find(l => !usadas.has(l));
+      if (!letra) return { error: `Un día puede tener hasta ${BLOQUES.length} series especiales.` };
+    }
+    // Quien tenía esta letra y ya no está en el bloque, queda suelto.
+    for (const x of items) {
+      if (ids.includes(x.id)) { x.bloque = letra; x.bloque_tipo = tipo; continue; }
+      if (x.bloque === letra) x.bloque = null;
+    }
+    // Un bloque que se quedó con un solo ejercicio (se lo llevaron a este) ya no es serie.
+    const cuenta = {};
+    items.forEach(x => { if (x.bloque) cuenta[x.bloque] = (cuenta[x.bloque] || 0) + 1; });
+    items.forEach(x => { if (x.bloque && cuenta[x.bloque] < 2) x.bloque = null; if (!x.bloque) x.bloque_tipo = null; });
+    // Orden nuevo: el bloque entero donde estaba el primero de sus ejercicios.
+    const pos = items.findIndex(x => ids.includes(x.id));
+    const resto = items.filter(x => !ids.includes(x.id));
+    const antes = items.slice(0, pos).filter(x => !ids.includes(x.id)).length;
+    const orden = [...resto.slice(0, antes), ...ids.map(id => items.find(x => x.id === id)), ...resto.slice(antes)];
+    for (let i = 0; i < orden.length; i++) {
+      const x = orden[i];
+      await data.run(`UPDATE ${tabla} SET orden = ?, bloque = ?, bloque_tipo = ? WHERE id = ? AND dia_id = ? AND cuenta_id = ?`,
+        [i, x.bloque, x.bloque_tipo, x.id, diaId, cuentaId]);
+    }
+    return { letra };
+  },
+
+  // Deshacer una serie especial: sus ejercicios quedan sueltos, en el mismo lugar.
+  async deshacerBloque(tipoDia, cuentaId, diaId, letra) {
+    const tabla = tipoDia === 'plantilla' ? 'plantilla_items' : 'rutina_items';
+    const dia = tipoDia === 'plantilla' ? await data.plantillaDia(cuentaId, diaId) : await data.dia(cuentaId, diaId);
+    if (!dia) return false;
+    await data.run(`UPDATE ${tabla} SET bloque = NULL, bloque_tipo = NULL WHERE dia_id = ? AND bloque = ? AND cuenta_id = ?`,
+      [diaId, String(letra || '').toUpperCase(), cuentaId]);
     return true;
   },
 
@@ -1232,8 +1338,8 @@ const data = {
         const nuevoItem = uid();
         await data.run(
           `INSERT INTO rutina_items (id, cuenta_id, dia_id, ejercicio_id, orden, series, reps, nota, peso_sugerido,
-                                     descanso, intensidad, tempo, bloque)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                                     descanso, intensidad, tempo, bloque, bloque_tipo)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           [nuevoItem, cuentaId, diaId, it.ejercicio_id, it.orden, it.series, it.reps, it.nota, peso, ...extrasDe(it)]);
         await data.copiarPlan(cuentaId, it.id, nuevoItem);
       }
@@ -1542,9 +1648,10 @@ const data = {
     const id = uid();
     await data.run(
       `INSERT INTO plantilla_items (id, cuenta_id, dia_id, ejercicio_id, orden, series, reps, nota,
-                                    descanso, intensidad, tempo, bloque)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+                                    descanso, intensidad, tempo, bloque, bloque_tipo)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, cuentaId, diaId, ejercicio_id, n, series || null, reps || null, nota || null, ...extrasDe(b)]);
+    await data.alinearBloque('plantilla_items', cuentaId, id, b.bloque_tipo !== undefined);
     return { id };
   },
 
@@ -1552,11 +1659,15 @@ const data = {
     const { series, reps, nota } = b;
     const it = (await data.q('SELECT * FROM plantilla_items WHERE id = ? AND cuenta_id = ?', [id, cuentaId]))[0];
     if (!it) return false;
+    const tipoPedido = b.bloque_tipo !== undefined;
+    // Si pasa a otro bloque sin decir el tipo, toma el del bloque nuevo.
+    if (b.bloque !== undefined && (b.bloque || null) !== (it.bloque || null) && !tipoPedido) b = { ...b, bloque_tipo: null };
     await data.run(
-      `UPDATE plantilla_items SET series = ?, reps = ?, nota = ?, descanso = ?, intensidad = ?, tempo = ?, bloque = ?
+      `UPDATE plantilla_items SET series = ?, reps = ?, nota = ?, descanso = ?, intensidad = ?, tempo = ?, bloque = ?, bloque_tipo = ?
         WHERE id = ? AND cuenta_id = ?`,
       [series || null, reps || null, nota || null,
        ...EXTRAS.map(k => (b[k] !== undefined ? b[k] : it[k])), id, cuentaId]);
+    await data.alinearBloque('plantilla_items', cuentaId, id, tipoPedido);
     return true;
   },
 
@@ -1590,8 +1701,8 @@ const data = {
         const nuevoItem = uid();
         await data.run(
           `INSERT INTO plantilla_items (id, cuenta_id, dia_id, ejercicio_id, orden, series, reps, nota, peso_sugerido,
-                                        descanso, intensidad, tempo, bloque)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                                        descanso, intensidad, tempo, bloque, bloque_tipo)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           [nuevoItem, cuentaId, diaId, it.ejercicio_id, it.orden, it.series, it.reps, it.nota, it.peso_sugerido,
            ...extrasDe(it)]);
         await data.copiarPlan(cuentaId, it.id, nuevoItem);
@@ -1617,8 +1728,8 @@ const data = {
         const nuevoItem = uid();
         await data.run(
           `INSERT INTO rutina_items (id, cuenta_id, dia_id, ejercicio_id, orden, series, reps, nota, peso_sugerido,
-                                     descanso, intensidad, tempo, bloque)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                                     descanso, intensidad, tempo, bloque, bloque_tipo)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           [nuevoItem, cuentaId, diaId, it.ejercicio_id, it.orden, it.series, it.reps, it.nota, it.peso_sugerido,
            ...extrasDe(it)]);
         await data.copiarPlan(cuentaId, it.id, nuevoItem);
@@ -3541,6 +3652,23 @@ app.patch('/api/dias/:id/orden', auth, ruta(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// Series especiales: armar o rearmar un bloque { tipo, ids, letra? } y deshacerlo.
+const rutaArmarBloque = tipoDia => ruta(async (req, res) => {
+  const r = await data.armarBloque(tipoDia, req.cuentaId, req.params.id, req.body);
+  if (!r) return res.status(404).json({ error: 'No encontramos ese día.' });
+  if (r.error) return res.status(400).json({ error: r.error });
+  res.json(r);
+});
+const rutaDeshacerBloque = tipoDia => ruta(async (req, res) => {
+  if (!await data.deshacerBloque(tipoDia, req.cuentaId, req.params.id, req.params.letra))
+    return res.status(404).json({ error: 'No encontramos ese día.' });
+  res.json({ ok: true });
+});
+app.post('/api/dias/:id/bloques', auth, rutaArmarBloque('rutina'));
+app.delete('/api/dias/:id/bloques/:letra', auth, rutaDeshacerBloque('rutina'));
+app.post('/api/plantilla-dias/:id/bloques', auth, rutaArmarBloque('plantilla'));
+app.delete('/api/plantilla-dias/:id/bloques/:letra', auth, rutaDeshacerBloque('plantilla'));
+
 app.patch('/api/items/:id', auth, ruta(async (req, res) => {
   const p = (req.body || {}).peso_sugerido;
   if (p !== undefined && p !== '' && p !== null && numeroEn(p, ...RANGOS.kg) === null)
@@ -4081,7 +4209,7 @@ app.get('/api/exportar', auth, ruta(async (req, res) => {
   const rutinas = await data.q(
     `SELECT c.nombre AS alumno, r.nombre AS rutina, d.nombre AS dia, d.dia_sugerido,
             e.nombre AS ejercicio, i.series, i.reps, i.nota, i.peso_sugerido,
-            i.descanso AS descanso_seg, i.intensidad, i.tempo, i.bloque AS superserie
+            i.descanso AS descanso_seg, i.intensidad, i.tempo, i.bloque AS superserie, i.bloque_tipo AS tipo_serie
        FROM rutina_items i
        JOIN rutina_dias d ON d.id = i.dia_id
        JOIN rutinas r ON r.id = d.rutina_id
