@@ -5845,6 +5845,16 @@ function Admin({ perfil }) {
     try { await api('/admin/cuentas/' + c.id, { method: 'PATCH', body: { plan } }); await cargar(); avisar('Plan actualizado'); }
     catch (e) { avisar(e.message, 'mal'); }
   }
+  async function linkClave(c, enviar) {
+    try {
+      const r = await api('/admin/cuentas/' + c.id + '/recuperacion', { method: 'POST', body: { enviar } });
+      let copiado = false;
+      try { await navigator.clipboard.writeText(r.link); copiado = true; } catch (e) { /* sin permiso para copiar */ }
+      if (enviar && r.error) avisar('No salió el mail: ' + r.error + (copiado ? ' Te copié el link para mandarlo a mano.' : ''), 'mal');
+      else if (enviar && r.enviado) avisar('Le mandamos el link a ' + c.email + (copiado ? ' (también quedó copiado).' : '.'));
+      else avisar(copiado ? 'Link copiado. Vence en una hora.' : 'Link (vence en una hora): ' + r.link);
+    } catch (e) { avisar(e.message, 'mal'); }
+  }
   async function borrar(c) {
     if (!await confirmar('¿Eliminar la cuenta de ' + c.nombre + '?',
       'Se borran sus alumnos, rutinas y ejercicios. No hay vuelta atrás.', 'Sí, eliminar')) return;
@@ -5857,6 +5867,7 @@ function Admin({ perfil }) {
     <p className="suave" style={{ marginBottom: 18 }}>
       {cuentas.length} cuenta{cuentas.length === 1 ? '' : 's'} en el sistema. Desde acá las activás, pausás o eliminás.
     </p>
+    <EstadoMail />
     <div className="columnas">
     {cuentas.map(c => (
       <div className="card" key={c.id}>
@@ -5878,9 +5889,43 @@ function Admin({ perfil }) {
           </select>
           {c.rol !== 'admin' && <button className="btn riesgo chico" onClick={() => borrar(c)}>Eliminar cuenta</button>}
         </div>
+        <div className="dos" style={{ marginTop: 8 }}>
+          <button className="btn linea chico" onClick={() => linkClave(c, true)}>Mandarle link de contraseña</button>
+          <button className="btn linea chico" onClick={() => linkClave(c, false)}>Copiar link de contraseña</button>
+        </div>
       </div>))}
     </div>
   </div>);
+}
+
+/* ---------- estado del envío de mails (admin) ---------- */
+function EstadoMail() {
+  const [e, setE] = useState(null);
+  const [enviando, setEnviando] = useState(false);
+  const { avisar } = usarAviso();
+  useEffect(() => { api('/admin/mail').then(setE).catch(() => setE(null)); }, []);
+  if (!e) return null;
+  async function probar() {
+    setEnviando(true);
+    try { const r = await api('/admin/mail/prueba', { method: 'POST', body: {} }); avisar('Mail de prueba enviado a ' + r.para + '. Fijate en la bandeja (y en spam).'); }
+    catch (err) { avisar(err.message, 'mal'); }
+    finally { setEnviando(false); }
+  }
+  return (
+    <div className="card" style={{ marginBottom: 18 }}>
+      <div className="row">
+        <div>
+          <h3>Envío de mails</h3>
+          <p className="chico">
+            {e.proveedor ? 'Proveedor: ' + (e.proveedor === 'resend' ? 'Resend' : 'Brevo') : 'Sin proveedor configurado'}
+            {' · Remitente: ' + e.desde}{e.url_app ? ' · Links a ' + e.url_app : ''}</p>
+        </div>
+        <span className={'globo ' + (e.listo ? 'ok' : 'aviso')}>{e.listo ? 'listo' : 'falta configurar'}</span>
+      </div>
+      {e.avisos.map((a, i) => <p key={i} className="chico" style={{ marginTop: 6 }}>• {a}</p>)}
+      <button className="btn linea chico" style={{ marginTop: 10 }} disabled={enviando || !e.proveedor} onClick={probar}>
+        {enviando ? 'Mandando...' : 'Mandarme un mail de prueba'}</button>
+    </div>);
 }
 
 /* ---------- métricas del producto (admin) ---------- */
@@ -7540,6 +7585,9 @@ function App() {
   const params = new URLSearchParams(location.search);
   const tokenAlumno = ruta ? ruta[1] : params.get('alumno');
   const [tokenRecuperar, setTokenRecuperar] = useState(params.get('recuperar'));
+  // El link de recuperación es una llave: se saca de la barra de direcciones y del historial
+  // apenas se abre (queda solo en memoria hasta que pone la contraseña nueva).
+  useEffect(() => { if (params.get('recuperar')) history.replaceState({}, '', '/'); }, []);
 
   // null = todavía no sabemos si hay sesión (se pregunta al servidor al abrir).
   const [entrado, setEntrado] = useState(null);

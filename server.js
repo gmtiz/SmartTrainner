@@ -17,7 +17,10 @@ app.disable('x-powered-by');
 // si no, todos comparten el mismo contador de intentos (y se bloquean entre sí).
 // TRUST_PROXY=0 si el servidor está expuesto directo, sin proxy adelante.
 app.set('trust proxy', Number(process.env.TRUST_PROXY ?? 1));
-app.use(express.json({ limit: '2mb' }));
+// Claves que nunca son datos: se descartan al leer el JSON (evita prototype pollution y
+// objetos con toString/valueOf de mentira que rompen las conversiones a texto).
+const CLAVES_PROHIBIDAS = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf', 'toJSON']);
+app.use(express.json({ limit: '2mb', reviver: (k, v) => (CLAVES_PROHIBIDAS.has(k) ? undefined : v) }));
 
 // Cabeceras de seguridad básicas (sin dependencias extra).
 app.use((req, res, next) => {
@@ -41,6 +44,13 @@ app.use((req, res, next) => {
     "form-action 'self'",
     "frame-ancestors 'self'"
   ].join('; '));
+  // La API son datos privados: ningún caché intermedio ni el del navegador los guarda
+  // (las rutas que necesitan otra cosa la pisan), y otros sitios no los pueden incrustar.
+  // La rutina del alumno sin conexión la guarda el service worker, que no mira estas cabeceras.
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  }
   next();
 });
 /* ------------------------------------------------------------------
@@ -582,33 +592,83 @@ function linkSeguro(url) {
    Si no hay ninguno, el link queda en el log del servidor y se puede
    generar a mano desde el panel de administración.
 ------------------------------------------------------------------- */
-const MAIL_DESDE = process.env.MAIL_DESDE || 'SmartTrainner <onboarding@resend.dev>';
+const MAIL_DESDE = (process.env.MAIL_DESDE || 'SmartTrainner <onboarding@resend.dev>').trim();
+const EN_PRODUCCION = process.env.NODE_ENV === 'production';
+const proveedorMail = () => process.env.RESEND_API_KEY ? 'resend' : process.env.BREVO_API_KEY ? 'brevo' : null;
+// El remitente partido en nombre y dirección ("SmartTrainner <hola@dominio.com>").
+function remitente() {
+  const m = MAIL_DESDE.match(/^(.*?)\s*<([^<>\s]+@[^<>\s]+)>$/);
+  return m ? { nombre: m[1].replace(/^"|"$/g, '') || 'SmartTrainner', email: m[2] }
+           : { nombre: 'SmartTrainner', email: MAIL_DESDE };
+}
+// Lo que falta para que los mails salgan de verdad. Lo ve el admin y se avisa al arrancar.
+function estadoMail() {
+  const avisos = [];
+  const prov = proveedorMail();
+  if (!prov) avisos.push('Falta RESEND_API_KEY o BREVO_API_KEY: los mails no salen (solo quedan en el log).');
+  if (!process.env.URL_APP) avisos.push('Falta URL_APP (ej: https://smarttrainner.onrender.com): sin eso no se arman los links de los mails.');
+  const { email } = remitente();
+  if (!/^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(email)) avisos.push('MAIL_DESDE no tiene un mail válido (formato: Nombre <hola@tudominio.com>).');
+  if (prov === 'resend' && /@resend\.dev$/i.test(email))
+    avisos.push('MAIL_DESDE usa @resend.dev: Resend solo entrega a tu propio mail. Verificá tu dominio en Resend y usá una dirección de ese dominio.');
+  return { proveedor: prov, desde: MAIL_DESDE, url_app: process.env.URL_APP || null, listo: !avisos.length, avisos };
+}
 
+// Manda un mail con el proveedor que esté configurado. Si el proveedor lo rechaza, el error
+// trae su explicación (dominio sin verificar, clave mala...), así se entiende qué arreglar.
 async function enviarMail({ para, asunto, texto, html }) {
-  if (process.env.RESEND_API_KEY) {
+  const prov = proveedorMail();
+  const de = remitente();
+  const leerError = async (r, nombre) => {
+    let det = '';
+    try { const j = await r.json(); det = j.message || j.error || j.code || ''; } catch { /* sin detalle */ }
+    return new Error(`${nombre} respondió ${r.status}${det ? ': ' + String(det).slice(0, 300) : ''}`);
+  };
+  if (prov === 'resend') {
     const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json',
-                 Authorization: 'Bearer ' + process.env.RESEND_API_KEY },
-      body: JSON.stringify({ from: MAIL_DESDE, to: [para], subject: asunto, text: texto, html })
+      method: 'POST', signal: AbortSignal.timeout(15000),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.RESEND_API_KEY },
+      body: JSON.stringify({ from: `${de.nombre} <${de.email}>`, to: [para], subject: asunto, text: texto, html })
     });
-    if (!r.ok) throw new Error('Resend respondió ' + r.status);
+    if (!r.ok) throw await leerError(r, 'Resend');
     return { proveedor: 'resend' };
   }
-  if (process.env.BREVO_API_KEY) {
-    const m = MAIL_DESDE.match(/^(.*?)\s*<(.+)>$/);
+  if (prov === 'brevo') {
     const r = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'api-key': process.env.BREVO_API_KEY },
-      body: JSON.stringify({
-        sender: { name: m ? m[1] : 'SmartTrainner', email: m ? m[2] : MAIL_DESDE },
+      method: 'POST', signal: AbortSignal.timeout(15000),
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'api-key': process.env.BREVO_API_KEY },
+      body: JSON.stringify({ sender: { name: de.nombre, email: de.email },
         to: [{ email: para }], subject: asunto, textContent: texto, htmlContent: html })
     });
-    if (!r.ok) throw new Error('Brevo respondió ' + r.status);
+    if (!r.ok) throw await leerError(r, 'Brevo');
     return { proveedor: 'brevo' };
   }
-  console.log('[SIN PROVEEDOR DE MAIL] Para:', para, '|', asunto, '\n', texto);
+  // Sin proveedor: en desarrollo se muestra el mail en la consola para poder probar.
+  // En producción no: el log lo pueden leer otros y un link de recuperación ahí es una llave.
+  if (EN_PRODUCCION) console.warn('[SIN PROVEEDOR DE MAIL] No se mandó "' + asunto + '". Configurá RESEND_API_KEY o BREVO_API_KEY.');
+  else console.log('[SIN PROVEEDOR DE MAIL] Para:', para, '|', asunto, '\n', texto);
   return { proveedor: null };
+}
+// Para los pedidos públicos: el mail sale en segundo plano. Así la respuesta tarda lo mismo
+// exista o no la cuenta (la demora no delata qué mails están registrados).
+const enviarMailDeFondo = (m, que) =>
+  enviarMail(m).catch(e => console.error('No pudimos mandar el mail de ' + que + ':', e.message));
+
+// Mail con el diseño de la app: un saludo, el texto y, si hay, un botón.
+function armarMail({ nombre, parrafos, boton, pie }) {
+  const p = t => `<p style="margin:0 0 14px;font-size:15px;line-height:1.5;color:#2B2622">${escaparHtml(t)}</p>`;
+  const html = `<!doctype html><html><body style="margin:0;background:#FBF9F7;font-family:Arial,Helvetica,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#fff;border-radius:14px;border:1px solid #EEE6DF">
+<tr><td style="padding:22px 26px 6px;font-size:18px;font-weight:bold;color:#E8621F">SmartTrainner</td></tr>
+<tr><td style="padding:12px 26px 8px">${p('Hola ' + nombre + ':')}${parrafos.map(p).join('')}
+${boton ? `<p style="margin:22px 0"><a href="${escaparHtml(boton.link)}" style="background:#E8621F;color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:bold;display:inline-block">${escaparHtml(boton.texto)}</a></p>
+<p style="margin:0 0 14px;font-size:12px;color:#8A817A">Si el botón no anda, copiá este link: ${escaparHtml(boton.link)}</p>` : ''}
+${pie ? `<p style="margin:18px 0 0;font-size:12px;color:#8A817A">${escaparHtml(pie)}</p>` : ''}</td></tr>
+<tr><td style="padding:10px 26px 22px;font-size:11px;color:#B0A79F">Este mail lo mandó SmartTrainner automáticamente. No hace falta responderlo.</td></tr>
+</table></td></tr></table></body></html>`;
+  const texto = ['Hola ' + nombre + ':', '', ...parrafos, ...(boton ? ['', boton.texto + ': ' + boton.link] : []), ...(pie ? ['', pie] : [])].join('\n');
+  return { html, texto };
 }
 
 const SECRET = process.env.JWT_SECRET;
@@ -644,7 +704,7 @@ function leerCookie(req, nombre) {
 const URL_APP = (process.env.URL_APP || '').replace(/\/+$/, '');
 if (!(process.env.ADMIN_EMAIL || '').trim())
   console.warn('AVISO: falta ADMIN_EMAIL. Sin eso, la primera cuenta que se registre en una base vacía queda como admin.');
-if (!URL_APP) console.warn('AVISO: falta URL_APP (ej: https://smarttrainner.com). Sin eso no se mandan mails con links.');
+for (const a of estadoMail().avisos) console.warn('AVISO (mails): ' + a);
 const escaparHtml = t => String(t == null ? '' : t)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const CLAVE_MAX = 128;   // bcrypt solo mira los primeros 72 bytes; más largo es gasto sin sentido
@@ -711,9 +771,22 @@ const claveNombre = t => String(t == null ? '' : t).replace(/^ +| +$/g, '').repl
 // Nombre de rutina de una fila importada (el mismo agrupa rutinas y plantillas).
 const nombreDeRutina = f => String(f.rutina || 'Rutina importada').trim().slice(0, 200) || 'Rutina importada';
 
+/* Lo que llega del pedido puede venir con cualquier tipo ({ "id": { ... } }, listas...).
+   Antes de ir a la base: lo que falta pasa a NULL (no encuentra nada) y un objeto o
+   una lista donde va un valor corta el pedido con un 400 en vez de un error 500. */
+class DatoInvalido extends Error {}
+function argsSeguros(args) {
+  return args.map(v => {
+    if (v === undefined) return null;
+    if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean') return v;
+    if (Buffer.isBuffer(v) || v instanceof Uint8Array || v instanceof ArrayBuffer) return v;
+    throw new DatoInvalido('Dato con formato inválido para la base');
+  });
+}
+
 const data = {
-  async q(sql, args = []) { return (await conexion().execute({ sql, args })).rows; },
-  async run(sql, args = []) { await conexion().execute({ sql, args }); },
+  async q(sql, args = []) { return (await conexion().execute({ sql, args: argsSeguros(args) })).rows; },
+  async run(sql, args = []) { return conexion().execute({ sql, args: argsSeguros(args) }); },
 
   async enTransaccion(fn) {
     if (txActual.getStore()) return fn();          // ya estamos dentro de una
@@ -3169,23 +3242,33 @@ app.post('/api/registro', ruta(async (req, res) => {
 
   const id = uid();
   await data.run('INSERT INTO cuentas (id, email, password, nombre, rol, creada) VALUES (?,?,?,?,?,?)',
-    [id, mail, bcrypt.hashSync(password, 12), String(nombre).trim(), esAdmin ? 'admin' : 'pt', hoy()]);
+    [id, mail, await bcrypt.hash(String(password), 12), String(nombre).trim(), esAdmin ? 'admin' : 'pt', hoy()]);
   await cargarEjemplos(id);
   res.json({ token: ponerSesion(res, { cuentaId: id, v: 0 }),
              nombre: String(nombre).trim(), rol: esAdmin ? 'admin' : 'pt' });
 }));
 
+/* Tres frenos para el login:
+   - la misma cuenta desde la misma conexión (el que se olvidó la clave);
+   - muchas cuentas distintas desde una conexión (prueban una clave común contra todos);
+   - la misma cuenta desde muchas conexiones (ataque repartido).
+   Los dos últimos cuentan solo los intentos fallidos. */
+const LOGIN_IP_FALLAS = 30, LOGIN_CUENTA_FALLAS = 20;
 app.post('/api/login', ruta(async (req, res) => {
-  const mail = String((req.body || {}).email || '').trim().toLowerCase();
-  const clave = 'log:' + req.ip + ':' + mail;
-  if (!limitar(clave, 8, 15))
-    return res.status(429).json({ error: 'Muchos intentos fallidos. Esperá unos minutos.' });
+  const mail = String((req.body || {}).email || '').trim().toLowerCase().slice(0, 254);
+  const clave = 'log:' + req.ip + ':' + mail, porIp = 'logip:' + req.ip, porCuenta = 'logmail:' + mail;
+  if (!limitar(porIp, LOGIN_IP_FALLAS, 15, true) || !limitar(porCuenta, LOGIN_CUENTA_FALLAS, 60, true) || !limitar(clave, 8, 15))
+    return res.status(429).json({ error: 'Muchos intentos fallidos. Esperá unos minutos o pedí un link para cambiar la contraseña.' });
   const pass = String((req.body || {}).password || '').slice(0, CLAVE_MAX);
   const c = (await data.q('SELECT * FROM cuentas WHERE email = ?', [mail]))[0];
-  const coincide = bcrypt.compareSync(pass, c ? c.password : HASH_RELLENO);
-  if (!c || !coincide)
+  const coincide = await bcrypt.compare(pass, c ? c.password : HASH_RELLENO);
+  if (!c || !coincide) {
+    limitar(porIp, LOGIN_IP_FALLAS, 15);
+    limitar(porCuenta, LOGIN_CUENTA_FALLAS, 60);
     return res.status(401).json({ error: 'Mail o contraseña incorrectos.' });
+  }
   limpiarLimite(clave);
+  limpiarLimite(porCuenta);
   res.json({ token: ponerSesion(res, { cuentaId: c.id, v: c.sesion_version || 0 }),
              nombre: c.nombre, rol: c.rol });
 }));
@@ -3206,8 +3289,10 @@ app.post('/api/recuperar', ruta(async (req, res) => {
   const mail = String((req.body || {}).email || '').trim().toLowerCase();
   const respuesta = { ok: true,
     mensaje: 'Si ese mail tiene una cuenta, te mandamos un link para cambiar la contraseña.' };
-  if (!MAIL_OK.test(mail)) return res.json(respuesta);
+  if (!MAIL_OK.test(mail) || mail.length > 254) return res.json(respuesta);
   if (!limitar('rec:' + req.ip, 8, 60)) return res.json(respuesta);
+  // Por mail también, exista o no: nadie puede llenarle la casilla a otro cambiando de conexión.
+  if (!limitar('recmail:' + mail, 3, 60)) return res.json(respuesta);
 
   const c = (await data.q('SELECT id, email, nombre FROM cuentas WHERE email = ?', [mail]))[0];
   if (!c) return res.json(respuesta);
@@ -3225,20 +3310,27 @@ app.post('/api/recuperar', ruta(async (req, res) => {
     console.error('No se mandó el mail de recuperación: falta URL_APP. Generá el link desde el panel de admin.');
     return res.json(respuesta);
   }
-  const link = URL_APP + '/?recuperar=' + token;
-  try {
-    await enviarMail({
-      para: c.email,
-      asunto: 'Cambiar tu contraseña de SmartTrainner',
-      texto: `Hola ${c.nombre}:\n\nEntrá acá para poner una contraseña nueva:\n${link}\n\n` +
-             `El link vence en una hora y se puede usar una sola vez.\n` +
-             `Si no pediste esto, ignorá el mail: tu contraseña sigue igual.`,
-      html: `<p>Hola ${escaparHtml(c.nombre)}:</p><p><a href="${escaparHtml(link)}">Poné una contraseña nueva</a></p>` +
-            `<p>El link vence en una hora y se usa una sola vez. Si no lo pediste, ignoralo.</p>`
-    });
-  } catch (e) { console.error('No pudimos mandar el mail de recuperación:', e.message); }
+  enviarMailDeFondo(Object.assign({ para: c.email, asunto: 'Cambiar tu contraseña de SmartTrainner' },
+    mailRecuperacion(c.nombre, URL_APP + '/?recuperar=' + token)), 'recuperación');
   res.json(respuesta);
 }));
+
+const mailRecuperacion = (nombre, link) => armarMail({ nombre,
+  parrafos: ['Pediste cambiar la contraseña de tu cuenta de SmartTrainner.'],
+  boton: { texto: 'Poner una contraseña nueva', link },
+  pie: 'El link vence en una hora y se puede usar una sola vez. Si no lo pediste, ignorá este mail: tu contraseña sigue igual.' });
+
+// Aviso después de cada cambio: si no fue el dueño, se entera y puede recuperar la cuenta.
+function avisarCambioDeClave(c) {
+  if (!c || !c.email) return;
+  enviarMailDeFondo(Object.assign({ para: c.email, asunto: 'Cambiaste tu contraseña de SmartTrainner' },
+    armarMail({ nombre: c.nombre || '',
+      parrafos: ['Te avisamos que la contraseña de tu cuenta se cambió recién y cerramos las sesiones abiertas en otros dispositivos.',
+                 'Si fuiste vos, no tenés que hacer nada.'],
+      boton: URL_APP ? { texto: 'No fui yo: recuperar mi cuenta', link: URL_APP + '/' } : null,
+      pie: 'Si no fuiste vos, pedí un link para cambiar la contraseña desde "Me olvidé la contraseña" y escribinos desde Ayuda.' })),
+    'aviso de cambio de contraseña');
+}
 
 // Confirma el cambio con el token del mail.
 app.post('/api/recuperar/confirmar', ruta(async (req, res) => {
@@ -3255,11 +3347,20 @@ app.post('/api/recuperar/confirmar', ruta(async (req, res) => {
   if (!r || r.usado || new Date(r.expira) < new Date())
     return res.status(400).json({ error: 'Este link ya no sirve. Pedí uno nuevo.' });
 
+  // Se marca usado antes de cambiar nada y solo si nadie lo usó en el medio:
+  // dos pedidos al mismo tiempo con el mismo link no pueden pasar los dos.
+  const marcado = await data.run('UPDATE recuperaciones SET usado = ? WHERE id = ? AND usado IS NULL', [ahora(), r.id]);
+  if (!marcado || marcado.rowsAffected === 0)
+    return res.status(400).json({ error: 'Este link ya no sirve. Pedí uno nuevo.' });
   const cuentaVieja = await data.cuenta(r.cuenta_id);
+  if (!cuentaVieja) return res.status(400).json({ error: 'Este link ya no sirve. Pedí uno nuevo.' });
   await data.run(
     'UPDATE cuentas SET password = ?, sesiones_desde = ?, sesion_version = ? WHERE id = ?',
-    [bcrypt.hashSync(nueva, 12), ahora(), ((cuentaVieja || {}).sesion_version || 0) + 1, r.cuenta_id]);
-  await data.run('UPDATE recuperaciones SET usado = ? WHERE id = ?', [ahora(), r.id]);
+    [await bcrypt.hash(String(nueva), 12), ahora(), (cuentaVieja.sesion_version || 0) + 1, r.cuenta_id]);
+  // Cualquier otro link pendiente de esta cuenta deja de valer.
+  await data.run('UPDATE recuperaciones SET usado = ? WHERE cuenta_id = ? AND usado IS NULL', [ahora(), r.cuenta_id]);
+  limpiarLimite('logmail:' + cuentaVieja.email);
+  avisarCambioDeClave(cuentaVieja);
   res.json({ ok: true });
 }));
 
@@ -3274,7 +3375,35 @@ app.post('/api/admin/cuentas/:id/recuperacion', auth, soloAdmin, ruta(async (req
     [uid(), c.id, hashToken(token), ahora(), new Date(Date.now() + 60 * 60000).toISOString()]);
   // Acá lo pide el admin logueado, así que si falta URL_APP se usa el host de su propio pedido.
   const base = URL_APP || (req.protocol + '://' + req.get('host'));
-  res.json({ link: base + '/?recuperar=' + token });
+  const link = base + '/?recuperar=' + token;
+  // Con { enviar: true } además se le manda por mail al dueño de la cuenta.
+  let enviado = null, error = null;
+  if ((req.body || {}).enviar === true) {
+    try {
+      enviado = (await enviarMail(Object.assign({ para: c.email, asunto: 'Cambiar tu contraseña de SmartTrainner' },
+        mailRecuperacion(c.nombre, link)))).proveedor;
+    } catch (e) { error = e.message; }
+  }
+  res.json({ link, enviado, error });
+}));
+
+// Estado del envío de mails y un mail de prueba (siempre al mail del propio admin:
+// así este botón no sirve para mandarle cosas a terceros).
+app.get('/api/admin/mail', auth, soloAdmin, ruta(async (req, res) => res.json(estadoMail())));
+app.post('/api/admin/mail/prueba', auth, soloAdmin, ruta(async (req, res) => {
+  if (!limitar('mailprueba:' + req.cuentaId, 10, 60))
+    return res.status(429).json({ error: 'Mandaste varios mails de prueba seguidos. Esperá un rato.' });
+  const estado = estadoMail();
+  if (!estado.proveedor) return res.status(400).json({ error: estado.avisos[0], estado });
+  try {
+    await enviarMail(Object.assign({ para: req.cuenta.email, asunto: 'Prueba de mail de SmartTrainner' },
+      armarMail({ nombre: req.cuenta.nombre, parrafos: ['Si te llegó este mail, el envío está funcionando: ' +
+        'los links para cambiar la contraseña van a salir sin problema.'],
+        boton: URL_APP ? { texto: 'Abrir SmartTrainner', link: URL_APP + '/' } : null })));
+    res.json({ ok: true, para: req.cuenta.email, estado });
+  } catch (e) {
+    res.status(502).json({ error: 'El proveedor no mandó el mail. ' + e.message, estado });
+  }
 }));
 
 app.post('/api/cambiar-clave', auth, ruta(async (req, res) => {
@@ -3286,11 +3415,14 @@ app.post('/api/cambiar-clave', auth, ruta(async (req, res) => {
   if (!limitar('cambio:' + req.cuentaId, 10, 15))
     return res.status(429).json({ error: 'Muchos intentos. Esperá unos minutos.' });
   const c = (await data.q('SELECT * FROM cuentas WHERE id = ?', [req.cuentaId]))[0];
-  if (!c || !bcrypt.compareSync(actual || '', c.password))
+  if (!c || !await bcrypt.compare(String(actual || '').slice(0, CLAVE_MAX), c.password))
     return res.status(401).json({ error: 'La contraseña actual no coincide.' });
   const version = (req.cuenta.sesion_version || 0) + 1;
   await data.run('UPDATE cuentas SET password = ?, sesiones_desde = ?, sesion_version = ? WHERE id = ?',
-    [bcrypt.hashSync(nueva, 12), ahora(), version, req.cuentaId]);
+    [await bcrypt.hash(String(nueva), 12), ahora(), version, req.cuentaId]);
+  // Un link de recuperación que haya quedado pendiente ya no sirve.
+  await data.run('UPDATE recuperaciones SET usado = ? WHERE cuenta_id = ? AND usado IS NULL', [ahora(), req.cuentaId]);
+  avisarCambioDeClave(c);
   res.json({ ok: true,
              token: ponerSesion(res, { cuentaId: req.cuentaId, v: version }) });
 }));
@@ -4632,6 +4764,21 @@ app.get('/api/documentos/:id/archivo', auth, ruta(async (req, res) => {
   enviarPDF(res, d, await data.archivoDocumento(d), req.query.descargar === '1');
 }));
 
+// Lo que ve el alumno no lleva datos internos de la cuenta del profe.
+const INTERNOS_ALUMNO = new Set(['cuenta_id']);
+function sinInternos(x) {
+  if (Array.isArray(x)) return x.map(sinInternos);
+  if (!x || typeof x !== 'object' || Buffer.isBuffer(x)) return x;
+  const o = {};
+  for (const [k, v] of Object.entries(x)) if (!INTERNOS_ALUMNO.has(k)) o[k] = sinInternos(v);
+  return o;
+}
+app.use('/api/alumno/', (req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = body => json(sinInternos(body));
+  next();
+});
+
 // Busca al alumno por su link. Los links inválidos se cuentan por IP: probar
 // códigos al azar hasta dar con uno queda frenado enseguida.
 async function alumnoDelLink(req, res) {
@@ -5016,7 +5163,7 @@ app.post('/api/alumno/:token/sesion', ruta(async (req, res) => {
 app.post('/api/alumno/:token/indicacion-leida', ruta(async (req, res) => {
   const c = await alumnoDelLink(req, res);
   if (!c) return;
-  if (!await data.marcarLeida(c, (req.body || {}).id))
+  if (!await data.marcarLeida(c, String((req.body || {}).id || '')))
     return res.status(404).json({ error: 'No encontramos esa indicación.' });
   res.json({ ok: true });
 }));
@@ -5093,13 +5240,21 @@ app.get('/r/:token', (req, res) => {
   res.type('html').send(FRONT.html.replace('href="/manifest.webmanifest"', `href="/r/${t}/manifest.webmanifest"`));
 });
 
+// Una ruta de la API que no existe responde en JSON, no con la página ni con texto de Express.
+app.use('/api', (req, res) => res.status(404).json({ error: 'No encontramos lo que pediste.' }));
+
 app.use((err, req, res, next) => {
   // Archivo o pedido más grande de lo permitido: se avisa claro en vez de un error genérico.
   if (err && err.type === 'entity.too.large')
     return res.status(413).json({ error: req.path.includes('documentos') ? MAL_PDF : 'El pedido es demasiado grande.' });
   if (err && err.type === 'entity.parse.failed')
     return res.status(400).json({ error: 'El pedido llegó mal armado. Recargá la página y probá de nuevo.' });
-  console.error('Error en', req.method, req.path, '->', err.message);
+  // Un objeto donde va un texto ({ "nombre": { ... } }) no es un error nuestro: es un pedido mal armado.
+  if (err instanceof DatoInvalido || (err instanceof TypeError && /convert object to primitive/.test(err.message)))
+    return res.status(400).json({ error: 'El pedido trae datos con un formato que no esperábamos. Recargá la página y probá de nuevo.' });
+  // El log no lleva la ruta completa: en /api/alumno/... va el link del alumno.
+  console.error('Error en', req.method, req.path.replace(/\/api\/alumno\/[^/]+/, '/api/alumno/***'), '->', err.message);
+  if (res.headersSent) return;
   res.status(500).json({ error: 'Se nos complicó del lado del servidor. Probá de nuevo en un momento.' });
 });
 process.on('unhandledRejection', e => console.error('Promesa sin capturar:', e));

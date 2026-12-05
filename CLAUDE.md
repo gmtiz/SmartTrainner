@@ -18,7 +18,7 @@ npm install
 npm start                      # node server.js
 ```
 
-Variables de entorno: `TURSO_URL`, `TURSO_TOKEN`, `JWT_SECRET` (obligatoria, >= 32 caracteres), `ADMIN_EMAIL`, `PORT` (3000 por defecto), `TRUST_PROXY` (1), `ZONA_HORARIA`, `URL_APP`, `MAIL_DESDE`, `RESEND_API_KEY` / `BREVO_API_KEY` (envío de mails de recuperación).
+Variables de entorno: `TURSO_URL`, `TURSO_TOKEN`, `JWT_SECRET` (obligatoria, >= 32 caracteres), `ADMIN_EMAIL`, `PORT` (3000 por defecto), `TRUST_PROXY` (1), `ZONA_HORARIA`, `URL_APP`, `MAIL_DESDE`, `RESEND_API_KEY` / `BREVO_API_KEY` (envío de mails de recuperación), `NODE_ENV=production` (en producción). Ver `CONFIGURAR-MAIL.md`.
 
 ### Pruebas
 
@@ -36,9 +36,10 @@ node pruebas-entreno.js    # prescripción (descanso, RPE, tempo, superseries) y
 node pruebas-seguimiento.js  # orden de registros, notas por semana, "la última vez", registro corporal, cuestionario y PDFs
 node pruebas-semanas.js    # programa por semanas, series/reps/objetivo por semana, RIR, sensaciones, indicaciones y cobro (toca la base directo)
 node pruebas-progreso.js   # tope de series del alumno, ordenar días, fotos de progreso, primer pago que cubre el mes y borrar pagos (toca la base directo)
+node pruebas-vulnerabilidad.js  # ataque entre cuentas por TODAS las rutas (IDOR), JWT, CSRF, SQLi, archivos, fuerza bruta, recuperación de clave, mails, cabeceras (toca la base directo)
 ```
 
-En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $env:PORT=3210; npm start`. Antes de cada cambio en el backend, correr las ocho, con la base de prueba borrada antes (`test.db*`): `pruebas.js` cuenta cuentas y alumnos y falla sobre una base usada. `pruebas-seguridad.js` firma sesiones con `JWT_SECRET`: tiene que ser el mismo que usa el servidor.
+En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $env:PORT=3210; npm start`. Antes de cada cambio en el backend, correr las nueve, con la base de prueba borrada antes (`test.db*`): `pruebas.js` cuenta cuentas y alumnos y falla sobre una base usada. `pruebas-seguridad.js` firma sesiones con `JWT_SECRET`: tiene que ser el mismo que usa el servidor.
 
 **Node:** `@babel/core` 8 es solo ESM y `server.js` lo carga con `require()`. Eso necesita Node >= 20.19 o >= 22.12; con Node 20.17 el servidor no arranca (`ERR_REQUIRE_ESM`). En esta máquina hay Node 22.13 instalado con nvm.
 
@@ -75,7 +76,13 @@ En PowerShell: `$env:TURSO_URL="file:test.db"; $env:JWT_SECRET="test123456"; $en
 - La sesión va en cookie `st_sesion` (httpOnly, secure, sameSite strict, path `/api`). Con cookie, toda escritura exige el header `X-ST: 1`. El header `Authorization: Bearer` queda para integraciones y pruebas.
 - CSP estricta: solo scripts propios y de unpkg, sin `unsafe-eval` ni scripts inline. No agregar `eval`, `onclick=` inline ni scripts sueltos en el HTML.
 - Contraseñas siempre con bcrypt; nunca texto plano ni en logs.
-- Hay límite de intentos de login por IP, por eso `TRUST_PROXY` importa detrás de un proxy.
+- Hay límite de intentos de login por IP, por eso `TRUST_PROXY` importa detrás de un proxy. Tres frenos: misma cuenta y misma IP (8 / 15 min), fallas desde una IP contra cualquier cuenta (30 / 15 min) y fallas de una cuenta desde cualquier IP (20 / hora). Recuperación: 8 por hora por IP y 3 por hora por mail.
+- `pruebas-vulnerabilidad.js` lee las rutas de `server.js` con una expresión regular (`app.<verbo>('/api/...'`): una ruta nueva entra sola en el barrido entre cuentas. Si el parámetro es nuevo, sumarlo en `rellenar()`.
+- `data.q` / `data.run` pasan los argumentos por `argsSeguros`: `undefined` pasa a NULL y un objeto o lista corta con 400 (`DatoInvalido`). El JSON descarta las claves `__proto__`, `constructor`, `prototype`, `toString`, `valueOf`, `toJSON`.
+- Todo `/api/` sale con `Cache-Control: private, no-store` y `Cross-Origin-Resource-Policy: same-origin` (una ruta puede pisar la caché). Una ruta `/api` que no existe da 404 en JSON.
+- Las respuestas de `/api/alumno/...` no llevan `cuenta_id` (`sinInternos`).
+- Los mails públicos salen en segundo plano (`enviarMailDeFondo`) para que la demora no delate si el mail existe. Sin proveedor, en `NODE_ENV=production` el link de recuperación no va al log. Usar un link de recuperación lo marca usado con `AND usado IS NULL` antes de cambiar la clave (dos pedidos en paralelo no pasan los dos) y anula los demás; cambiar la clave también los anula y manda aviso por mail (`avisarCambioDeClave`).
+- Mails: `estadoMail()` dice qué falta; admin: `GET /api/admin/mail`, `POST /api/admin/mail/prueba` (solo al mail del admin), `POST /api/admin/cuentas/:id/recuperacion` con `{ enviar: true }` lo manda además de devolver el link. Guía en `CONFIGURAR-MAIL.md`.
 
 ## Git
 
