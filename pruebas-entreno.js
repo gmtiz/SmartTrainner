@@ -236,6 +236,28 @@ const vistaAl = (await call('/alumno/' + (tokS || tok))).data;
 check('el alumno recibe el tipo de serie', JSON.stringify(vistaAl).includes('"bloque_tipo":"triserie"'));
 check('el Excel lleva el tipo de serie', (await call('/exportar', { token: pt })).data.rutinas.some(x => x.tipo_serie === 'triserie'));
 
+console.log('\n== PREFERENCIAS DEL ALUMNO: SU DESCANSO ==');
+const pref = body => call('/alumno/' + tok + '/preferencias', { method: 'PUT', body });
+let vPref = (await call('/alumno/' + tok)).data;
+check('sin elegir, no tiene descanso propio', vPref.preferencias && vPref.preferencias.descanso === null && vPref.preferencias.descanso_siempre === false);
+check('menos de 15 segundos se rechaza', (await pref({ descanso: 10 })).status === 400);
+check('más de 10 minutos se rechaza', (await pref({ descanso: 601 })).status === 400);
+check('con decimales se rechaza', (await pref({ descanso: 60.5 })).status === 400);
+check('un texto se rechaza', (await pref({ descanso: 'mucho' })).status === 400);
+check('"usar siempre" que no es sí/no se rechaza', (await pref({ descanso: 60, descanso_siempre: 'si' })).status === 400);
+let rp = await pref({ descanso: 120 });
+check('guarda su descanso', rp.status === 200 && rp.data.preferencias.descanso === 120 && rp.data.preferencias.descanso_siempre === false);
+rp = await pref({ descanso_siempre: true });
+check('marca usarlo siempre sin tocar el tiempo', rp.data.preferencias.descanso === 120 && rp.data.preferencias.descanso_siempre === true);
+vPref = (await call('/alumno/' + tok)).data;
+check('el alumno lo recibe al entrar', vPref.preferencias.descanso === 120 && vPref.preferencias.descanso_siempre === true);
+const fichaPref = (await call('/clientes/' + al.id, { token: pt })).data;
+check('el profe lo ve en la ficha', fichaPref.descanso_pref === 120 && fichaPref.descanso_siempre === 1);
+check('otra cuenta no ve al alumno', (await call('/clientes/' + al.id, { token: otro })).status === 404);
+rp = await pref({ descanso: null });
+check('volver al de la app lo borra y apaga "usar siempre"', rp.data.preferencias.descanso === null && rp.data.preferencias.descanso_siempre === false);
+check('un link inválido no guarda nada', (await call('/alumno/ffffffffffffffff/preferencias', { method: 'PUT', body: { descanso: 60 } })).status === 404);
+
 console.log(`\n===== ${ok} pruebas OK, ${fail} fallas =====`);
 process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

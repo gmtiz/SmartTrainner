@@ -711,6 +711,52 @@
   }
   .esfuerzo button.on{background:var(--acento);border-color:var(--acento);color:var(--sobre-acento)}
   .terminado{display:flex;align-items:center;gap:8px;margin-top:6px}
+  .reloj .botones{display:flex;gap:6px;align-items:center}
+  @media (max-width:520px){
+    .reloj .adentro{flex-wrap:wrap;row-gap:8px}
+    .reloj .botones{width:100%}
+    .reloj .botones .btn{flex:1}
+    body:has(.reloj) .mensajes{bottom:calc(150px + env(safe-area-inset-bottom)) !important}
+  }
+  .crono{font-variant-numeric:tabular-nums;font-weight:700;color:var(--tinta)}
+  .boton-aviso{
+    display:inline-flex;align-items:center;gap:5px;white-space:nowrap;border:1.5px solid var(--borde);
+    background:var(--hoja);color:var(--tinta);border-radius:var(--r-chico);padding:6px 9px;font:inherit;
+    font-size:13px;font-weight:600;cursor:pointer;
+  }
+  .boton-aviso.apagado{color:var(--gris)}
+  .boton-aviso:hover{border-color:var(--acento)}
+  .opciones-aviso{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
+  .opciones-aviso button{
+    flex:1;min-width:96px;border:1.5px solid var(--borde);background:var(--hoja);color:var(--tinta);
+    border-radius:var(--r-chico);padding:9px 6px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;
+  }
+  .opciones-aviso button.on{border-color:var(--acento);background:var(--suave)}
+  .pasos-descanso{display:flex;align-items:center;gap:10px;margin:6px 0 8px}
+  .pasos-descanso .mini{width:40px;height:40px;font-size:20px;font-weight:700;color:var(--tinta)}
+  .pasos-descanso .valor{
+    font-family:var(--tit),sans-serif;font-size:24px;font-weight:800;min-width:74px;text-align:center;
+    font-variant-numeric:tabular-nums;
+  }
+
+  /* ---------- días que se despliegan (vista del alumno) ---------- */
+  .dia-cab{
+    display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:0;margin:0;
+    font:inherit;color:inherit;text-align:left;cursor:pointer;
+  }
+  .dia-cab .que{flex:1;min-width:0}
+  .dia-cab .titulo-dia{display:block;font-family:var(--tit),sans-serif;font-size:17px;font-weight:800;letter-spacing:-.01em}
+  .dia-cab .resumen-dia{display:block;font-size:13px;color:var(--gris);margin-top:2px}
+  .dia-cab .flecha{font-size:20px;line-height:1;color:var(--gris);transition:transform .15s}
+  .dia.abierto .dia-cab .flecha{transform:rotate(90deg)}
+  .dia.toca{border-color:var(--acento)}
+  .saltar-dias{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .saltar-dias button{
+    border:1.5px solid var(--borde);background:var(--hoja);color:var(--tinta);border-radius:99px;
+    padding:6px 12px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;
+  }
+  .saltar-dias button.hecho{color:var(--verde)}
+  .saltar-dias button.toca{border-color:var(--acento);background:var(--suave)}
 
   /* ---------- app instalable y sin conexión ---------- */
   .instalar{
@@ -4194,6 +4240,9 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
       <div className="card">
         <h3>Entrenamientos terminados</h3>
         <p className="chico" style={{ marginBottom: 4 }}>Cuando cierra el día, te cuenta cómo le fue y cuánto le costó (del 1 al 10).</p>
+        {!!c.descanso_pref &&
+          <p className="chico" style={{ marginBottom: 4 }}>Eligió descansar <b>{fmtDescanso(c.descanso_pref)}</b> entre series
+            {c.descanso_siempre ? ', en todos los ejercicios (aunque marques otro).' : ' donde no marcaste un descanso.'}</p>}
         {c.sesiones.slice(0, 8).map(x => (
           <div className="fila-hoy" key={x.id}>
             <div className="quien">
@@ -6243,18 +6292,73 @@ function prepararSonido() {
     if (audio.state === 'suspended') audio.resume();
   } catch { /* sin sonido, queda la vibración */ }
 }
-function avisoFinDescanso() {
+function pitido(veces, frecuencia, volumen) {
   try {
-    if (audio) [0, 0.25, 0.5].forEach(t => {
+    if (audio) veces.forEach(t => {
       const o = audio.createOscillator(), g = audio.createGain(), ahora = audio.currentTime + t;
-      o.frequency.value = 880;
-      g.gain.setValueAtTime(0.25, ahora);
+      o.frequency.value = frecuencia;
+      g.gain.setValueAtTime(volumen, ahora);
       g.gain.exponentialRampToValueAtTime(0.001, ahora + 0.18);
       o.connect(g); g.connect(audio.destination);
       o.start(ahora); o.stop(ahora + 0.2);
     });
   } catch { /* sin sonido */ }
-  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+}
+
+// Cómo avisa el fin del descanso: sonido y vibración, solo vibración o en silencio.
+// Lo elige el alumno y queda guardado en su celular. En iPhone el navegador no vibra:
+// ahí solo hay sonido o silencio.
+const PUEDE_VIBRAR = typeof navigator !== 'undefined' && 'vibrate' in navigator;
+const CLAVE_AVISO = 'st_aviso_descanso';
+const MODOS_AVISO = [
+  ['todo', PUEDE_VIBRAR ? 'Sonido y vibración' : 'Sonido', '🔔'],
+  ...(PUEDE_VIBRAR ? [['vibrar', 'Solo vibración', '📳']] : []),
+  ['silencio', 'Silencio', '🔕']
+];
+function leerModoAviso() {
+  let m = 'todo';
+  try { m = localStorage.getItem(CLAVE_AVISO) || 'todo'; } catch { /* modo privado */ }
+  return MODOS_AVISO.some(x => x[0] === m) ? m : 'silencio';   // 'vibrar' en un iPhone queda en silencio
+}
+let modoAviso = leerModoAviso();
+const oyentesAviso = new Set();
+function cambiarModoAviso(m) {
+  modoAviso = m;
+  try { localStorage.setItem(CLAVE_AVISO, m); } catch { /* modo privado */ }
+  oyentesAviso.forEach(f => f(m));
+}
+function usarModoAviso() {
+  const [m, setM] = useState(modoAviso);
+  useEffect(() => { oyentesAviso.add(setM); return () => oyentesAviso.delete(setM); }, []);
+  return [m, cambiarModoAviso];
+}
+const datosAviso = m => MODOS_AVISO.find(x => x[0] === m) || MODOS_AVISO[0];
+
+// Un toque pasa al modo siguiente; el aviso de abajo dice en cuál quedó.
+function BotonAviso({ chico }) {
+  const [m, cambiar] = usarModoAviso();
+  const { avisar } = usarAviso();
+  const [, texto, icono] = datosAviso(m);
+  function siguiente() {
+    prepararSonido();
+    const i = MODOS_AVISO.findIndex(x => x[0] === m);
+    const nuevo = MODOS_AVISO[(i + 1) % MODOS_AVISO.length];
+    cambiar(nuevo[0]);
+    if (nuevo[0] === 'vibrar' && navigator.vibrate) navigator.vibrate(120);
+    avisar('Aviso del descanso: ' + nuevo[1].toLowerCase());
+  }
+  return (
+    <button type="button" className={'boton-aviso' + (m === 'silencio' ? ' apagado' : '')} onClick={siguiente}
+      title={'Aviso del descanso: ' + texto + '. Tocá para cambiar.'} aria-label={'Aviso del descanso: ' + texto + '. Tocá para cambiar.'}>
+      <span aria-hidden="true">{icono}</span>{!chico && <span>{texto}</span>}
+    </button>);
+}
+
+// Los tres segundos finales hacen un pitido corto; al terminar, tres pitidos y vibración.
+function avisoCuentaRegresiva() { if (modoAviso === 'todo') pitido([0], 660, 0.12); }
+function avisoFinDescanso() {
+  if (modoAviso === 'todo') pitido([0, 0.25, 0.5], 880, 0.25);
+  if (modoAviso !== 'silencio' && navigator.vibrate) navigator.vibrate([200, 100, 200]);
 }
 
 // Que la pantalla no se apague mientras entrena (si el celular lo permite).
@@ -6280,14 +6384,18 @@ function usarPantallaPrendida() {
 function Descanso({ descanso, siguiente, sumar, saltar, terminar }) {
   const [, tic] = useState(0);
   const avisado = useRef(false);
+  const contado = useRef(null);
   useEffect(() => {
-    avisado.current = false;
+    avisado.current = false; contado.current = null;
     const t = setInterval(() => tic(n => n + 1), 250);
     return () => clearInterval(t);
   }, [descanso.fin]);
   const resta = Math.max(0, Math.ceil((descanso.fin - Date.now()) / 1000));
   useEffect(() => {
     if (resta === 0 && !avisado.current) { avisado.current = true; avisoFinDescanso(); terminar(); }
+    else if (resta > 0 && resta <= 3 && contado.current !== resta && descanso.total > 5) {
+      contado.current = resta; avisoCuentaRegresiva();
+    }
   });
   const pct = descanso.total ? (1 - resta / descanso.total) * 100 : 100;
   return (
@@ -6299,8 +6407,12 @@ function Descanso({ descanso, siguiente, sumar, saltar, terminar }) {
           {siguiente && <span>Sigue: {siguiente}</span>}
           <div className="cinta"><i className="lleno" style={{ width: Math.max(2, pct) + '%' }} /></div>
         </div>
-        <button className="btn linea chico" onClick={sumar}>+15 s</button>
-        <button className="btn chico" onClick={saltar}>Saltar</button>
+        <div className="botones">
+          <BotonAviso chico />
+          <button className="btn linea chico" onClick={() => sumar(-15)} disabled={resta <= 15}>−15 s</button>
+          <button className="btn linea chico" onClick={() => sumar(15)}>+15 s</button>
+          <button className="btn chico" onClick={saltar}>Saltar</button>
+        </div>
       </div>
     </div>);
 }
@@ -6309,12 +6421,47 @@ function Descanso({ descanso, siguiente, sumar, saltar, terminar }) {
 const pedidasDe = it => esMovilidad(it) ? 0 : cuantasSeries(it.series);
 const hechasDe = (series, it) => series.filter(s => s.item_id === it.id).length;
 
-function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, terminar, salir, inicial, ultimaDe, notaDe }) {
+// Cuánto pasó desde que empezó el entrenamiento. Se cuenta desde la hora de arranque
+// guardada, así que sigue bien aunque cierre la app y vuelva.
+function Cronometro({ inicio }) {
+  const [, tic] = useState(0);
+  useEffect(() => { const t = setInterval(() => tic(n => n + 1), 1000); return () => clearInterval(t); }, []);
+  const s = Math.max(0, Math.floor((Date.now() - inicio) / 1000));
+  const h = Math.floor(s / 3600);
+  const txt = h ? h + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') : reloj(s);
+  return <span className="crono" role="timer" aria-label={'Tiempo de entrenamiento ' + txt}>⏱ {txt}</span>;
+}
+
+// Los minutos que van desde el arranque (lo que se propone al cerrar el día).
+const minutosDesde = inicio => Math.round((Date.now() - inicio) / 60000);
+const MAX_MINUTOS = 600;
+// Lo que escribió en "Duración": vacío = null (no se guarda), algo inválido = undefined.
+function numeroCierre(v) {
+  const t = String(v == null ? '' : v).trim();
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_MINUTOS ? n : undefined;
+}
+
+// Cuánto descansa después de una serie: lo del profe, salvo que el alumno haya
+// elegido usar siempre su tiempo. Sin pausa del profe, el del alumno o 90 s.
+function segundosDescanso(delProfe, pref) {
+  const propio = pref && pref.descanso ? pref.descanso : null;
+  if (propio && pref.descanso_siempre && delProfe !== 0) return propio;
+  return delProfe != null ? delProfe : (propio || DESCANSO_SIN_DATO);
+}
+
+function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, terminar, salir, inicial, ultimaDe, notaDe,
+                       preferencias, abrirPreferencias }) {
   const items = dia.items;
   const [idx, setIdx] = useState(Math.min(inicial.idx || 0, Math.max(0, items.length - 1)));
   const [descanso, setDescanso] = useState(null);
-  const [cierre, setCierre] = useState(null);     // { esfuerzo, nota } cuando abre "Terminé"
+  const [cierre, setCierre] = useState(null);     // { esfuerzo, nota, minutos } cuando abre "Terminé"
   const [listo, setListo] = useState(null);       // resumen al terminar
+  const abrirCierre = () => {
+    const m = minutosDesde(inicial.inicio);
+    setCierre({ esfuerzo: null, nota: '', sensacion: '', minutos: m > 0 && m <= MAX_MINUTOS ? String(m) : '' });
+  };
   const etiquetas = etiquetasBloque(items);
   usarPantallaPrendida();
   useEffect(() => { inicial.guardar({ idx }); }, [idx]);
@@ -6337,20 +6484,23 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
       // Otra vuelta si al primero del bloque le quedan series; si no, al que sigue.
       destino = hechasDe(nuevas, items[primero]) < pedidasDe(items[primero]) ? primero : i + 1;
     } else if (hechasDe(nuevas, item) >= pedidasDe(item)) destino = i + 1;
-    if (completo(nuevas)) { setCierre({ esfuerzo: null, nota: '', sensacion: '' }); return; }
+    if (completo(nuevas)) { abrirCierre(); return; }
     if (destino >= items.length) destino = items.length - 1;
     // En una superserie el profe suele poner la pausa en uno solo: vale la del último del bloque que la tenga.
     const delBloque = item.bloque ? items.filter(x => x.bloque === item.bloque) : [item];
     const conPausa = [...delBloque].reverse().find(x => x.descanso != null);
-    const segundos = conPausa ? conPausa.descanso : DESCANSO_SIN_DATO;
+    const segundos = segundosDescanso(conPausa ? conPausa.descanso : null, preferencias);
     if (!segundos) { setIdx(destino); return; }
     setDescanso({ fin: Date.now() + segundos * 1000, total: segundos, destino });
   }
 
+  // La duración la propone el cronómetro; el alumno la corrige si se olvidó de cerrar a tiempo.
+  const minutosCierre = cierre ? numeroCierre(cierre.minutos) : null;
   async function cerrar() {
-    const minutos = Math.round((Date.now() - inicial.inicio) / 60000);
+    const minutos = minutosCierre;
+    if (minutos === undefined) return;
     const ok = await terminar({ dia_id: dia.id, esfuerzo: cierre.esfuerzo, nota: cierre.nota,
-      sensacion: cierre.sensacion || null, duracion: minutos > 0 && minutos <= 600 ? minutos : null });
+      sensacion: cierre.sensacion || null, duracion: minutos });
     if (!ok) return;
     setCierre(null);
     setListo({ series: items.reduce((s, x) => s + hechasDe(series, x), 0), minutos });
@@ -6366,12 +6516,16 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
 
   const destinoTxt = descanso && items[descanso.destino] ? items[descanso.destino].ejercicio : null;
   return (
-    <div className="entreno" style={descanso ? { paddingBottom: 90 } : null}>
+    <div className="entreno" style={descanso ? { paddingBottom: 150 } : null}>
       <div className="entreno-cab">
         <div className="que">
           <b>{dia.nombre || 'Entrenamiento'}</b>
-          <span className="chico">Ejercicio {idx + 1} de {items.length}</span>
+          <span className="chico">Ejercicio {idx + 1} de {items.length} · <Cronometro inicio={inicial.inicio} /></span>
         </div>
+        <BotonAviso chico />
+        {abrirPreferencias &&
+          <button className="boton-aviso" onClick={abrirPreferencias} title="Mi descanso y avisos"
+            aria-label="Mi descanso y avisos"><span aria-hidden="true">⚙</span></button>}
         <button className="btn linea chico" onClick={salir}>Salir</button>
       </div>
       <div className="pasos" aria-hidden="true">
@@ -6393,15 +6547,16 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
         <button className="btn linea" disabled={idx === 0} onClick={() => { setDescanso(null); setIdx(idx - 1); }}>‹ Anterior</button>
         {idx < items.length - 1
           ? <button className="btn linea" onClick={() => { setDescanso(null); setIdx(idx + 1); }}>Siguiente ›</button>
-          : <button className="btn" onClick={() => setCierre({ esfuerzo: null, nota: '', sensacion: '' })}>Terminé</button>}
+          : <button className="btn" onClick={abrirCierre}>Terminé</button>}
       </div>
       {idx < items.length - 1 &&
         <button className="agregar-nota" style={{ display: 'block', margin: '10px auto 0' }}
-          onClick={() => setCierre({ esfuerzo: null, nota: '', sensacion: '' })}>Terminar el entrenamiento</button>}
+          onClick={abrirCierre}>Terminar el entrenamiento</button>}
 
       {descanso &&
         <Descanso descanso={descanso} siguiente={destinoTxt}
-          sumar={() => setDescanso({ ...descanso, fin: descanso.fin + 15000, total: descanso.total + 15 })}
+          sumar={s => setDescanso(x => x && ({ ...x, fin: Math.max(Date.now() + 1000, x.fin + s * 1000),
+            total: Math.max(1, x.total + s) }))}
           saltar={() => { setIdx(descanso.destino); setDescanso(null); }}
           terminar={() => {
             setIdx(descanso.destino);
@@ -6427,10 +6582,19 @@ function ModoEntreno({ dia, series, obsDe, guardarSerie, borrarSerie, observar, 
           <label>¿Algo para contarle?
             <textarea rows="3" maxLength={500} value={cierre.nota} placeholder="Opcional"
               onChange={e => setCierre({ ...cierre, nota: e.target.value })} /></label>
+          <label>Duración del entrenamiento
+            <div className="con-unidad">
+              <input type="text" inputMode="numeric" autoComplete="off" maxLength={3} value={cierre.minutos}
+                aria-invalid={minutosCierre === undefined}
+                onChange={e => setCierre({ ...cierre, minutos: e.target.value.replace(/\D/g, '') })} />
+              <span>min</span></div></label>
+          <p className="chico" style={{ marginTop: -6, marginBottom: 14, color: minutosCierre === undefined ? 'var(--carmin)' : undefined }}>
+            {minutosCierre === undefined ? 'Poné entre 1 y ' + MAX_MINUTOS + ' minutos, o dejalo vacío.'
+              : 'Lo midió el cronómetro desde que empezaste. Corregilo si te olvidaste de cerrar.'}</p>
           {!completo(series) &&
             <p className="chico" style={{ marginTop: -6, marginBottom: 14 }}>
               Te quedaron series sin anotar. Si las hiciste, podés volver y cargarlas.</p>}
-          <button className="btn" onClick={cerrar}>Terminar entrenamiento</button>
+          <button className="btn" onClick={cerrar} disabled={minutosCierre === undefined}>Terminar entrenamiento</button>
         </Modal>}
     </div>);
 }
@@ -6834,6 +6998,55 @@ function SensacionDia({ dia, ses, guardar }) {
   </div>);
 }
 
+/* ---------- preferencias del alumno para entrenar ----------
+   Su descanso entre series (se guarda en el servidor: lo sigue en otro celular y el
+   profe lo ve) y cómo le avisa el fin del descanso (queda en este celular). */
+const PASO_DESCANSO = 15, MIN_DESCANSO = 15, MAX_DESCANSO = 600;
+function PreferenciasEntreno({ pref, guardar }) {
+  const [modo, cambiarModo] = usarModoAviso();
+  const propio = pref.descanso;
+  const valor = propio || DESCANSO_SIN_DATO;
+  const mover = s => guardar({ descanso: Math.min(MAX_DESCANSO, Math.max(MIN_DESCANSO, valor + s)) });
+  return (<div>
+    <b style={{ display: 'block' }}>Descanso entre series</b>
+    <p className="chico">{propio
+      ? (pref.descanso_siempre ? 'Lo usás en todos los ejercicios.' : 'Lo usás en los ejercicios donde tu profe no marcó un descanso.')
+      : 'Cuando tu profe no marca un descanso, la app usa ' + fmtDescanso(DESCANSO_SIN_DATO) + '. Cambialo a tu gusto.'}</p>
+    <div className="pasos-descanso">
+      <button className="mini" onClick={() => mover(-PASO_DESCANSO)} disabled={valor <= MIN_DESCANSO}
+        aria-label="15 segundos menos">−</button>
+      <span className="valor" aria-live="polite">{reloj(valor)}</span>
+      <button className="mini" onClick={() => mover(PASO_DESCANSO)} disabled={valor >= MAX_DESCANSO}
+        aria-label="15 segundos más">+</button>
+      {propio && <button className="agregar-nota" onClick={() => guardar({ descanso: null })}>Volver al de la app</button>}
+    </div>
+    <label className="check" style={{ marginBottom: 14 }}>
+      <input type="checkbox" checked={!!pref.descanso_siempre} disabled={!propio}
+        onChange={e => guardar({ descanso_siempre: e.target.checked })} />
+      <span>Usar mi tiempo en todos los ejercicios, aunque mi profe haya marcado otro</span></label>
+    <b style={{ display: 'block' }}>Aviso al terminar el descanso</b>
+    <div className="opciones-aviso" role="group" aria-label="Aviso al terminar el descanso">
+      {MODOS_AVISO.map(([k, t, ic]) => (
+        <button key={k} className={modo === k ? 'on' : ''} aria-pressed={modo === k}
+          onClick={() => { prepararSonido(); cambiarModo(k); if (k === 'todo') avisoFinDescanso(); else if (k === 'vibrar' && navigator.vibrate) navigator.vibrate(120); }}>
+          {ic} {t}</button>))}
+    </div>
+    <p className="chico">Queda guardado en este celular. También lo cambiás con la campanita mientras entrenás.</p>
+  </div>);
+}
+
+// Qué día le toca: el que coincide con hoy (según el "día sugerido") si todavía no lo
+// hizo; si no, el primero de la semana sin terminar. Con todo hecho, ninguno.
+const sinTildes = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function diaQueToca(dias, hecho, fecha) {
+  const hoyNombre = sinTildes(DIAS[new Date((fecha || hoyISO()) + 'T00:00:00').getDay()]);
+  const esHoy = x => { const t = sinTildes(x.dia_sugerido);
+    return !!t && (t.includes(hoyNombre) || t.split(/[^a-z]+/).includes(hoyNombre.slice(0, 3))); };
+  const pendientes = dias.filter(x => x.items.length && !hecho(x));
+  const d = pendientes.find(esHoy) || pendientes[0];
+  return d ? d.id : null;
+}
+
 function VistaAlumno({ token }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState('');
@@ -6844,6 +7057,11 @@ function VistaAlumno({ token }) {
   const irA = s => { setSeccion(s); window.scrollTo(0, 0); };
 
   const [semana, setSemana] = useState(null);   // null = la que estoy entrenando
+  // Días abiertos de la semana que mira. null = solo el que le toca.
+  const [abiertos, setAbiertos] = useState(null);
+  useEffect(() => setAbiertos(null), [semana]);
+  const [verPref, setVerPref] = useState(false);
+  const prefSeq = useRef(0);
   // Marca del profe (plan completo): su color en toda la página y su nombre en la pestaña.
   usarColorMarca(d && d.marca ? d.marca.color : null);
   useEffect(() => {
@@ -6854,23 +7072,32 @@ function VistaAlumno({ token }) {
   // Sin señal, la app instalada muestra la última rutina guardada (ver public/sw.js).
   const [sinConexion, setSinConexion] = useState(false);
 
-  // Modo entrenando: { dia, idx, inicio }. Se guarda en el celular para retomar si se cierra la app.
+  // Modo entrenando: { dia, idx, inicio, fuera }. Se guarda en el celular para retomar si se cierra
+  // la app. Al tocar "Salir" queda guardado con fuera = true: si vuelve a ese día en menos de
+  // 4 horas, el cronómetro sigue desde el arranque. Terminar el día lo borra.
   const claveEntreno = 'st_entreno_' + token;
-  const [entreno, setEntreno] = useState(() => {
+  const leerEntreno = () => {
     try {
       const e = JSON.parse(localStorage.getItem(claveEntreno) || 'null');
       return e && e.dia && Date.now() - e.inicio < 4 * 3600e3 ? e : null;
     } catch { return null; }
-  });
+  };
+  const [entreno, setEntreno] = useState(() => { const e = leerEntreno(); return e && !e.fuera ? e : null; });
+  const [pausado, setPausado] = useState(() => { const e = leerEntreno(); return e && e.fuera ? e : null; });
   const guardarEntreno = e => { try {
     if (e) localStorage.setItem(claveEntreno, JSON.stringify(e)); else localStorage.removeItem(claveEntreno);
   } catch { /* modo privado: igual funciona mientras no se cierre */ } };
   function empezar(dia) {
     prepararSonido();
-    const e = { dia: dia.id, idx: 0, inicio: Date.now() };
-    guardarEntreno(e); setEntreno(e); window.scrollTo(0, 0);
+    const previo = pausado && pausado.dia === dia.id && Date.now() - pausado.inicio < 4 * 3600e3 ? pausado : null;
+    const e = previo ? { dia: dia.id, idx: previo.idx || 0, inicio: previo.inicio } : { dia: dia.id, idx: 0, inicio: Date.now() };
+    guardarEntreno(e); setEntreno(e); setPausado(null); window.scrollTo(0, 0);
   }
-  function salirEntreno() { guardarEntreno(null); setEntreno(null); window.scrollTo(0, 0); }
+  function salirEntreno() {
+    const e = leerEntreno();   // si ya cerró el día, terminarSesion lo borró: no queda nada para retomar
+    if (e) { const f = { ...e, fuera: true }; guardarEntreno(f); setPausado(f); }
+    setEntreno(null); window.scrollTo(0, 0);
+  }
 
   const cargar = useCallback(() => {
     fetch('/api/alumno/' + token + (semana ? '?semana=' + semana : ''))
@@ -6925,6 +7152,22 @@ function VistaAlumno({ token }) {
     } catch (e) { avisar(e.message, 'mal'); }
   }
 
+  // Cambia el descanso propio en el momento y lo guarda en el servidor.
+  async function guardarPreferencias(cambios) {
+    const antes = d.preferencias || { descanso: null, descanso_siempre: false };
+    const nuevo = { ...antes, ...cambios };
+    if (!nuevo.descanso) nuevo.descanso_siempre = false;
+    setD(prev => ({ ...prev, preferencias: nuevo }));
+    const n = ++prefSeq.current;   // con varios toques seguidos, vale la respuesta del último
+    try {
+      const r = await pedir('/preferencias', { method: 'PUT', body: JSON.stringify(cambios) });
+      if (n === prefSeq.current) setD(prev => ({ ...prev, preferencias: r.preferencias }));
+    } catch (e) {
+      if (n === prefSeq.current) setD(prev => ({ ...prev, preferencias: antes }));
+      avisar(e.message, 'mal');
+    }
+  }
+
   async function borrarSerie(id) {
     try {
       const r = await pedir('/series/' + id, { method: 'DELETE' });
@@ -6964,6 +7207,7 @@ function VistaAlumno({ token }) {
   const cuestAbierto = ['pendiente', 'en_progreso', 'actualizacion'].includes(cuest.estado);
   const bloqueado = cuestAbierto && cuest.obligatorio;
   const cobro = d.cobro;
+  const prefs = d.preferencias || { descanso: null, descanso_siempre: false };
   // Indicaciones del profe para la semana que mira: la de toda la semana ('') y la de cada día.
   const indicacionDe = diaId => ((d.indicaciones_semana || []).find(x => x.dia_id === diaId) || {}).texto || '';
   const yaVio = tipo => setD(prev => prev && prev.documentos && prev.documentos[tipo]
@@ -7002,13 +7246,33 @@ function VistaAlumno({ token }) {
     <div className="wrap angosto">
       <ModoEntreno dia={diaEntreno} series={d.series || []} obsDe={obsDe} ultimaDe={ultimaDe} notaDe={notaDe}
         guardarSerie={guardarSerie} borrarSerie={borrarSerie} observar={observar} terminar={terminarSesion}
-        salir={salirEntreno}
+        salir={salirEntreno} preferencias={prefs} abrirPreferencias={() => setVerPref(true)}
         inicial={{ idx: entreno.idx, inicio: entreno.inicio,
                    guardar: cambios => guardarEntreno({ ...entreno, ...cambios }) }} />
+      {verPref &&
+        <Modal titulo="Mi descanso y avisos" cerrar={() => setVerPref(false)}>
+          <PreferenciasEntreno pref={prefs} guardar={guardarPreferencias} />
+          <p className="chico" style={{ marginTop: 6 }}>El cambio de descanso vale desde la próxima serie.</p>
+          <button className="btn" style={{ marginTop: 10 }} onClick={() => setVerPref(false)}>Listo</button>
+        </Modal>}
     </div>
   </div>);
   // La sesión que terminó esta semana en cada día de la rutina.
   const sesionDe = dia => (d.sesiones || []).find(x => x.dia_id === dia.id);
+  // Días que se despliegan: arranca abierto solo el que le toca; los demás, con un toque.
+  const toca = d.rutina && d.semana === d.semana_en_curso ? diaQueToca(d.rutina.dias, sesionDe, d.hoy) : null;
+  const abiertosAhora = abiertos ||
+    new Set(toca ? [toca] : d.rutina && d.rutina.dias.length === 1 ? [d.rutina.dias[0].id] : []);
+  const estaAbierto = id => abiertosAhora.has(id);
+  const alternarDia = id => {
+    const n = new Set(abiertosAhora);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    setAbiertos(n);
+  };
+  const irADia = id => {
+    setAbiertos(new Set([...abiertosAhora, id]));
+    setTimeout(() => { const el = document.getElementById('dia-' + id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30);
+  };
 
   // Menú: Registro y Nutrición siempre; la guía solo si el profe cargó una.
   const secciones = [['inicio', 'Inicio'], ['registro', 'Registro'], ['nutricion', 'Nutrición', docs.nutricion && docs.nutricion.nuevo]];
@@ -7034,6 +7298,10 @@ function VistaAlumno({ token }) {
     <div className="card">
       <h3 style={{ marginBottom: 6 }}>Mi cuestionario</h3>
       <MiCuestionario token={token} />
+    </div>
+    <div className="card">
+      <h3 style={{ marginBottom: 6 }}>Mi entrenamiento</h3>
+      <PreferenciasEntreno pref={prefs} guardar={guardarPreferencias} />
     </div>
     {cobro &&
       <div className="card">
@@ -7113,25 +7381,42 @@ function VistaAlumno({ token }) {
           {indicacionDe('') &&
             <div className="indicacion"><h3>Indicación de tu profe para esta semana</h3>
               <p style={{ marginTop: 6 }}>{indicacionDe('')}</p></div>}
+          {d.rutina.dias.length > 2 &&
+            <div className="saltar-dias" role="group" aria-label="Ir a un día">
+              {d.rutina.dias.map((dia, i) => (
+                <button key={dia.id} className={sesionDe(dia) ? 'hecho' : dia.id === toca ? 'toca' : ''}
+                  onClick={() => irADia(dia.id)} title={dia.nombre || 'Día ' + (i + 1)}>
+                  {sesionDe(dia) ? '✓ ' : ''}D{i + 1}</button>))}
+            </div>}
           {d.rutina.dias.map((dia, i) => {
             const etiquetas = etiquetasBloque(dia.items);
             const ses = sesionDe(dia);
+            const abierto = estaAbierto(dia.id);
+            const sigue = enCurso && !ses && pausado && pausado.dia === dia.id;
             return (
-            <div className="dia" key={dia.id}>
-              <div className="row">
-                <h3>{dia.nombre || 'Día ' + (i + 1)}</h3>
+            <div className={'dia' + (abierto ? ' abierto' : '') + (dia.id === toca ? ' toca' : '')} key={dia.id} id={'dia-' + dia.id}>
+              <button className="dia-cab" aria-expanded={abierto} onClick={() => alternarDia(dia.id)}>
+                <span className="que">
+                  <b className="titulo-dia">{dia.nombre || 'Día ' + (i + 1)}</b>
+                  <span className="resumen-dia">{cuantos(dia.items.length, 'ejercicio', 'ejercicios')}
+                    {dia.id === toca ? ' · el que te toca' : ''}</span>
+                </span>
                 {dia.dia_sugerido && <span className="globo">{dia.dia_sugerido}</span>}
-              </div>
+                <span className="flecha" aria-hidden="true">›</span>
+              </button>
               {ses &&
                 <div className="terminado">
-                  <span className="globo ok">✓ Terminado el {fmt(ses.fecha)}</span>
+                  <span className="globo ok">✓ Terminado el {fmt(ses.fecha)}{ses.duracion ? ' · ' + ses.duracion + ' min' : ''}</span>
                   {ses.esfuerzo && <span className="chico">esfuerzo {ses.esfuerzo}/10</span>}
                 </div>}
-              {indicacionDe(dia.id) &&
-                <div className="nota-profe"><b>Indicación de tu profe para este día</b>{indicacionDe(dia.id)}</div>}
               {enCurso && !!dia.items.length &&
                 <button className={'btn ' + (ses ? 'linea ' : '') + 'chico'} style={{ marginTop: 10 }}
-                  onClick={() => empezar(dia)}>{ses ? 'Volver a entrenar este día' : 'Empezar a entrenar'}</button>}
+                  onClick={() => empezar(dia)}>{ses ? 'Volver a entrenar este día'
+                    : sigue ? 'Seguir entrenando (empezaste hace ' + cuantos(Math.max(1, minutosDesde(pausado.inicio)), 'minuto', 'minutos') + ')'
+                    : 'Empezar a entrenar'}</button>}
+              {abierto && <>
+              {indicacionDe(dia.id) &&
+                <div className="nota-profe"><b>Indicación de tu profe para este día</b>{indicacionDe(dia.id)}</div>}
               {dia.items.map((it, j) => (
                 <React.Fragment key={it.id}>
                   {empiezaBloque(dia.items, j) &&
@@ -7145,6 +7430,7 @@ function VistaAlumno({ token }) {
                 </React.Fragment>))}
               {enCurso && dia.items.some(x => !esMovilidad(x)) &&
                 <SensacionDia dia={dia} ses={ses} guardar={guardarSensacion} />}
+              </>}
             </div>); })}
         </div>)}
   </div>);

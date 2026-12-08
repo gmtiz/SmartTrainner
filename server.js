@@ -382,7 +382,11 @@ const COLUMNAS = [
   ['pagos', 'inicio_antes', 'TEXT'],
   ['pagos', 'vence_antes', 'TEXT'],
   ['pagos', 'dia_antes', 'INTEGER'],
-  ['cuentas', 'cobro_alias', 'TEXT']
+  ['cuentas', 'cobro_alias', 'TEXT'],
+  // Descanso que eligió el alumno (segundos): vale donde el profe no puso pausa, o en
+  // todos los ejercicios si marcó "usar siempre mi tiempo" (descanso_siempre = 1).
+  ['clientes', 'descanso_pref', 'INTEGER'],
+  ['clientes', 'descanso_siempre', 'INTEGER']
 ];
 
 async function prepararBase() {
@@ -4864,8 +4868,38 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
     hoy: hoy(),
     seguimiento,
     cuestionario: q ? { estado: q.estado, obligatorio: q.obligatorio, alcance: q.alcance } : { estado: 'no_enviado' },
-    documentos: await data.documentosDelAlumno(c)
+    documentos: await data.documentosDelAlumno(c),
+    preferencias: preferenciasDe(c)
   });
+}));
+
+// Preferencias del alumno para el modo entrenando: su descanso entre series.
+const RANGO_DESCANSO_PREF = [15, 600];
+const preferenciasDe = c => ({ descanso: c.descanso_pref ?? null, descanso_siempre: !!c.descanso_siempre });
+app.put('/api/alumno/:token/preferencias', ruta(async (req, res) => {
+  const c = await alumnoDelLink(req, res);
+  if (!c) return;
+  if (!limitar('pref:' + req.params.token, 60, 60))
+    return res.status(429).json({ error: 'Cambiaste tus preferencias muchas veces seguidas. Esperá un momento.' });
+  const b = req.body || {};
+  let descanso = c.descanso_pref ?? null, siempre = c.descanso_siempre ? 1 : 0;
+  if ('descanso' in b) {
+    if (b.descanso == null || b.descanso === '') descanso = null;
+    else {
+      const n = numeroEn(b.descanso, ...RANGO_DESCANSO_PREF);
+      if (n === null || !Number.isInteger(n))
+        return res.status(400).json({ error: 'El descanso va de 15 segundos a 10 minutos.' });
+      descanso = n;
+    }
+  }
+  if ('descanso_siempre' in b) {
+    if (typeof b.descanso_siempre !== 'boolean') return res.status(400).json({ error: 'Opción inválida.' });
+    siempre = b.descanso_siempre ? 1 : 0;
+  }
+  if (descanso === null) siempre = 0;   // sin tiempo propio no hay nada que usar siempre
+  await data.run('UPDATE clientes SET descanso_pref = ?, descanso_siempre = ? WHERE id = ? AND cuenta_id = ?',
+    [descanso, siempre, c.id, c.cuenta_id]);
+  res.json({ preferencias: { descanso, descanso_siempre: !!siempre } });
 }));
 
 /* ---------- registro corporal del alumno ---------- */
