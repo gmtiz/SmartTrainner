@@ -758,6 +758,23 @@
   .saltar-dias button.hecho{color:var(--verde)}
   .saltar-dias button.toca{border-color:var(--acento);background:var(--suave)}
 
+  /* ---------- fila de semanas del alumno ---------- */
+  .fila-semanas{
+    position:relative;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 12px;padding:2px 16px;
+  }
+  .fila-semanas::-webkit-scrollbar{display:none}
+  .fila-semanas button{
+    flex:0 0 auto;min-width:54px;min-height:50px;padding:6px 10px;border-radius:12px;cursor:pointer;
+    border:1.5px solid var(--borde);background:var(--hoja);color:var(--tinta);font:inherit;line-height:1.25;
+  }
+  .fila-semanas b{display:block;font-family:var(--tit),sans-serif;font-size:14.5px}
+  .fila-semanas small{font-size:12px;color:var(--gris);white-space:nowrap}
+  .fila-semanas .completa{background:var(--verde-suave)}
+  .fila-semanas .completa small{color:var(--verde);font-weight:700}
+  .fila-semanas .actual small{color:var(--acento-texto);font-weight:700}
+  .fila-semanas .falta{border-style:dashed;background:transparent}
+  .fila-semanas .mirando{border-color:var(--acento);border-style:solid}
+
   /* ---------- app instalable y sin conexión ---------- */
   .instalar{
     display:flex;gap:12px;align-items:center;background:var(--hoja);border:1px solid var(--borde);
@@ -767,6 +784,8 @@
   .instalar .que{flex:1 1 180px;min-width:0}
   .instalar .que b{font-family:var(--tit),sans-serif}
   .instalar .que p{font-size:13.5px;color:var(--gris)}
+  .instalar .pasos-instalar{flex:1 1 100%;margin:0;padding-left:22px;font-size:14.5px}
+  .instalar .pasos-instalar li{margin-bottom:6px}
   .sin-conexion{
     background:var(--aviso-suave);color:var(--aviso-texto);font-size:13.5px;font-weight:600;
     text-align:center;padding:8px 14px;border-bottom:1px solid var(--borde);
@@ -1147,16 +1166,52 @@ function BotonWhatsApp({ contacto, texto, children, principal, clase }) {
 
 /* ---------- app instalable ----------
    Android/Chrome avisa que se puede instalar (beforeinstallprompt) y lo guardamos
-   para ofrecer el botón cuando convenga. En iPhone se explica cómo hacerlo a mano. */
+   para ofrecer el botón cuando convenga. Donde no hay botón (iPhone, o si el navegador
+   no lo ofrece) se explican los pasos según el celular. */
 let pedidoInstalar = null;
 const avisosInstalar = new Set();
 window.addEventListener('beforeinstallprompt', e => {
-  e.preventDefault(); pedidoInstalar = e; avisosInstalar.forEach(f => f()); });
-window.addEventListener('appinstalled', () => { pedidoInstalar = null; avisosInstalar.forEach(f => f()); });
-const yaInstalada = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+  // Si el navegador lo ofrece es que no está instalada (o que la sacaron).
+  e.preventDefault(); pedidoInstalar = e; marcarInstalada(false); avisosInstalar.forEach(f => f()); });
+window.addEventListener('appinstalled', () => {
+  pedidoInstalar = null; marcarInstalada(true); avisosInstalar.forEach(f => f()); });
+const abiertaComoApp = () => (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
   navigator.standalone === true;
+// Queda anotado en el celular, así no se vuelve a ofrecer a quien la instaló y entra por el link.
+const claveInstalada = 'st_instalada_' + location.pathname;
+function marcarInstalada(si) {
+  try { if (si) localStorage.setItem(claveInstalada, '1'); else localStorage.removeItem(claveInstalada); }
+  catch { /* modo privado */ }
+}
+if (abiertaComoApp()) marcarInstalada(true);
+const yaInstalada = () => {
+  if (abiertaComoApp()) return true;
+  try { return localStorage.getItem(claveInstalada) === '1'; } catch { return false; }
+};
 const esIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const esAndroid = () => /android/i.test(navigator.userAgent);
+// Cómo agregarla a mano. Dentro de Instagram o Facebook no se puede: primero hay que salir al navegador.
+function pasosInstalar() {
+  const ua = navigator.userAgent;
+  if (/instagram|FBAN|FBAV|FB_IAB/i.test(ua)) return [
+    'Tocá el menú de arriba a la derecha (los tres puntos).',
+    'Elegí "Abrir en ' + (esIOS() ? 'Safari' : 'Chrome') + '" o "Abrir en el navegador".',
+    'Cuando se abra ahí, volvé a tocar "¿Cómo?" en este cartel.'];
+  if (esIOS()) return [
+    'Tocá Compartir (el cuadrado con la flecha para arriba). Si no lo ves, está adentro del menú "···".',
+    'Bajá y elegí "Agregar a inicio". Si no aparece, tocá "Ver más".',
+    'Tocá "Agregar", arriba a la derecha.'];
+  if (/samsungbrowser/i.test(ua)) return [
+    'Tocá el menú de abajo a la derecha (las tres rayitas).',
+    'Elegí "Agregar página a" y después "Pantalla de inicio".',
+    'Confirmá con "Agregar".'];
+  if (esAndroid()) return [
+    'Tocá el menú del navegador (los tres puntos).',
+    'Elegí "Agregar a la pantalla principal" o "Instalar app".',
+    'Confirmá con "Instalar" o "Agregar".'];
+  return ['Abrí este mismo link desde tu celular.', 'Buscá este cartel y seguí los pasos.'];
+}
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   const registrar = () => navigator.serviceWorker.register('/sw.js').catch(() => { /* sin modo offline, igual anda */ });
@@ -1173,7 +1228,7 @@ function usarInstalacion() {
   return {
     instalada: yaInstalada(),
     puede: !!pedidoInstalar,
-    ios: esIOS() && !yaInstalada(),
+    celular: esIOS() || esAndroid(),
     async instalar() {
       const p = pedidoInstalar;
       if (!p) return false;
@@ -1185,24 +1240,32 @@ function usarInstalacion() {
   };
 }
 
-function AvisoInstalar({ titulo, texto, clave }) {
+// "Ahora no" lo esconde 7 días. Con fijo (el Perfil del alumno) está siempre, hasta que la instale.
+const DIAS_SIN_CARTEL = 7;
+function AvisoInstalar({ titulo, texto, clave, fijo }) {
   const ins = usarInstalacion();
-  const [cerrado, setCerrado] = useState(() => { try { return localStorage.getItem(clave) === '1'; } catch { return false; } });
-  const [comoIOS, setComoIOS] = useState(false);
-  if (ins.instalada || cerrado || (!ins.puede && !ins.ios)) return null;
-  const cerrar = () => { setCerrado(true); try { localStorage.setItem(clave, '1'); } catch { /* modo privado */ } };
+  const [cerrado, setCerrado] = useState(() => {
+    if (fijo) return false;
+    try { return Date.now() - Number(localStorage.getItem(clave) || 0) < DIAS_SIN_CARTEL * 864e5; } catch { return false; } });
+  const [verPasos, setVerPasos] = useState(false);
+  if (ins.instalada || cerrado || (!fijo && !ins.puede && !ins.celular)) return null;
+  const cerrar = () => { setCerrado(true); try { localStorage.setItem(clave, String(Date.now())); } catch { /* modo privado */ } };
+  const pasos = verPasos && !ins.puede;
   return (
     <div className="instalar">
       <img src="/icons/icon-192.png" alt="" />
       <div className="que">
         <b>{titulo}</b>
-        <p>{comoIOS ? 'En Safari tocá el botón Compartir (el cuadrado con la flecha) y elegí "Agregar a inicio".' : texto}</p>
+        <p>{texto}</p>
       </div>
+      {pasos && <ol className="pasos-instalar">{pasosInstalar().map(p => <li key={p}>{p}</li>)}</ol>}
       <div className="acciones">
         {ins.puede
-          ? <button className="btn chico" onClick={async () => { if (await ins.instalar()) cerrar(); }}>Instalar</button>
-          : !comoIOS && <button className="btn chico" onClick={() => setComoIOS(true)}>¿Cómo?</button>}
-        <button className="btn linea chico" onClick={cerrar}>{comoIOS ? 'Listo' : 'Ahora no'}</button>
+          ? <button className="btn chico" onClick={async () => { if (await ins.instalar() && !fijo) cerrar(); }}>Instalar</button>
+          : !pasos && <button className="btn chico" onClick={() => setVerPasos(true)}>¿Cómo?</button>}
+        {fijo
+          ? pasos && <button className="btn linea chico" onClick={() => setVerPasos(false)}>Listo</button>
+          : <button className="btn linea chico" onClick={cerrar}>{pasos ? 'Listo' : 'Ahora no'}</button>}
       </div>
     </div>);
 }
@@ -6978,6 +7041,40 @@ function AvisoPago({ d }) {
   </div>);
 }
 
+// La ventana al entrar: el día antes y el día que vence la cuota, una vez por día.
+function VentanaCuota({ d, cerrar }) {
+  const manana = d.dias_para_vencer === 1;
+  return (<Modal titulo={manana ? 'Tu cuota vence mañana' : 'Tu cuota vence hoy'} cerrar={cerrar}>
+    <p className="suave" style={{ marginBottom: 14 }}>
+      {manana ? 'Vence el ' + fmtLargo(d.vence) + '. ' : ''}Aboná{manana ? '' : ' hoy'} para seguir entrenando sin cortes.
+      {' '}Si ya pagaste, avisale a tu profe para que lo registre.</p>
+    {d.cobro ? <FormasDePago cobro={d.cobro} /> : <p className="suave">Coordiná el pago con tu profe.</p>}
+    <button className="btn" style={{ marginTop: 16 }} onClick={cerrar}>Entendido</button>
+  </Modal>);
+}
+
+/* Todas las semanas a la vista: las completas, la que está haciendo y las que faltan.
+   Con un toque ve cualquiera; anotar, solo en la que está haciendo. */
+const semanaCompleta = s => !!s && s.dias > 0 && s.hechos >= s.dias;
+function FilaSemanas({ semanas, enCurso, mirando, ir }) {
+  const fila = useRef(null);
+  useEffect(() => {
+    const f = fila.current, b = f && f.querySelector('.mirando');
+    if (b) f.scrollLeft = b.offsetLeft - (f.clientWidth - b.offsetWidth) / 2;
+  }, [mirando, semanas.length]);
+  return (<div className="fila-semanas" ref={fila} role="group" aria-label="Semanas de tu rutina">
+    {semanas.map(s => {
+      const completa = semanaCompleta(s), actual = s.semana === enCurso, falta = s.semana > enCurso;
+      const txt = completa ? '✓ lista' : actual ? 'actual' : falta ? 'falta' : s.hechos ? s.hechos + ' de ' + s.dias : s.algo ? 'a medias' : '–';
+      const largo = completa ? 'completa' : actual ? 'la que estás haciendo' : falta ? 'todavía no llegó'
+        : s.hechos ? s.hechos + ' de ' + s.dias + ' días hechos' : s.algo ? 'a medias' : 'sin entrenamientos';
+      return (<button key={s.semana} title={'Semana ' + s.semana + ': ' + largo} aria-label={'Semana ' + s.semana + ': ' + largo}
+        aria-current={s.semana === mirando ? 'true' : undefined} onClick={() => ir(s.semana)}
+        className={[completa && 'completa', actual && 'actual', falta && 'falta', s.semana === mirando && 'mirando'].filter(Boolean).join(' ')}>
+        <b>S{s.semana}</b><small>{txt}</small></button>); })}
+  </div>);
+}
+
 // Al final de cada día: cómo le fue. Se guarda al elegir.
 function SensacionDia({ dia, ses, guardar }) {
   const [v, setV] = useState(ses && ses.sensacion ? ses.sensacion : '');
@@ -7056,10 +7153,15 @@ function VistaAlumno({ token }) {
   const { avisar } = usarAviso();
   const irA = s => { setSeccion(s); window.scrollTo(0, 0); };
 
-  const [semana, setSemana] = useState(null);   // null = la que estoy entrenando
+  const semanaRef = useRef(null);   // la semana que mira; null = la que estoy entrenando
+  const cargaSeq = useRef(0);
+  const datosRef = useRef(null);    // lo último que se cargó
+  datosRef.current = d;
   // Días abiertos de la semana que mira. null = solo el que le toca.
   const [abiertos, setAbiertos] = useState(null);
-  useEffect(() => setAbiertos(null), [semana]);
+  // El último día que cerró la ventana de cuota (sale una vez por día).
+  const claveCuota = 'st_cuota_' + token;
+  const [cuotaVista, setCuotaVista] = useState(() => { try { return localStorage.getItem(claveCuota); } catch { return null; } });
   const [verPref, setVerPref] = useState(false);
   const prefSeq = useRef(0);
   // Marca del profe (plan completo): su color en toda la página y su nombre en la pestaña.
@@ -7099,17 +7201,38 @@ function VistaAlumno({ token }) {
     setEntreno(null); window.scrollTo(0, 0);
   }
 
-  const cargar = useCallback(() => {
-    fetch('/api/alumno/' + token + (semana ? '?semana=' + semana : ''))
-      .then(r => { setSinConexion(r.headers.get('X-Sin-Conexion') === '1'); return r.json(); })
-      .then(x => {
-        if (x.error) { setError(x.error); return; }
+  // Trae una semana. Si falla y ya hay algo en pantalla, se queda donde estaba y avisa.
+  const traer = useCallback(n => {
+    const seq = ++cargaSeq.current;   // con varios toques seguidos, vale el último
+    const falla = texto => {
+      if (seq !== cargaSeq.current) return;
+      if (datosRef.current) avisar(texto, 'mal'); else setError(texto);
+    };
+    fetch('/api/alumno/' + token + (n ? '?semana=' + n : ''))
+      .then(async r => {
+        const x = await r.json();
+        if (seq !== cargaSeq.current) return;
+        if (x.error) { if (r.status === 404) setError(x.error); else falla(x.error); return; }
+        setSinConexion(r.headers.get('X-Sin-Conexion') === '1');
+        if (semanaRef.current !== n) { semanaRef.current = n; setAbiertos(null); }
         setD(x);
         if (x.indicacion && !x.indicacion.leida) setVerIndicacion(true);
       })
-      .catch(() => setError('No pudimos cargar tu rutina. Revisá tu conexión y probá de nuevo.'));
-  }, [token, semana]);
+      .catch(() => falla(datosRef.current
+        ? 'No pudimos actualizar. Revisá tu conexión y probá de nuevo.'
+        : 'No pudimos cargar tu rutina. Revisá tu conexión y probá de nuevo.'));
+  }, [token]);
+  const cargar = useCallback(() => traer(semanaRef.current), [traer]);
   useEffect(cargar, [cargar]);
+  const irASemana = n => traer(n === d.semana_en_curso ? null : n);
+
+  // La app instalada puede quedar abierta de un día para el otro: al volver, se pone al día.
+  useEffect(() => {
+    let dia = hoyISO();
+    const f = () => { if (document.visibilityState === 'visible' && hoyISO() !== dia) { dia = hoyISO(); cargar(); } };
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, [cargar]);
 
   async function pedir(ruta, opciones = {}) {
     let r;
@@ -7227,6 +7350,15 @@ function VistaAlumno({ token }) {
   </>);
   const cabecera = cabeza(null);
 
+  // Sin señal lo guardado puede ser viejo (y quizás ya pagó): ahí no se abre.
+  const diaCuota = d.hoy || hoyISO();
+  const verCuota = !sinConexion && (d.dias_para_vencer === 0 || d.dias_para_vencer === 1) && cuotaVista !== diaCuota;
+  const cerrarCuota = () => {
+    setCuotaVista(diaCuota);
+    try { localStorage.setItem(claveCuota, diaCuota); } catch { /* modo privado: vuelve a salir al recargar */ }
+  };
+  const ventanaCuota = verCuota && <VentanaCuota d={d} cerrar={cerrarCuota} />;
+
   // Cuestionario obligatorio sin enviar: es lo único que ve (puede cortar y seguir otro día).
   if (bloqueado || seccion === 'cuestionario') return (<div>
     {cabecera}
@@ -7235,7 +7367,11 @@ function VistaAlumno({ token }) {
       <CuestionarioAlumno token={token} obligatorio={bloqueado}
         irAGuia={docs.guia ? () => { cargar(); irA('guia'); } : null}
         alTerminar={() => { cargar(); irA('inicio'); }} salir={bloqueado ? null : () => irA('inicio')} />
+      {bloqueado && <div style={{ marginTop: 14 }}>
+        <AvisoInstalar clave={'st_instalar_' + token} titulo="Tené tu rutina a mano"
+          texto="Agregala al inicio de tu celular y la abrís con un toque." /></div>}
     </div>
+    {ventanaCuota}
   </div>);
 
   // Entrenando: solo se puede en la semana en curso y con un día que siga estando en la rutina.
@@ -7259,6 +7395,10 @@ function VistaAlumno({ token }) {
   </div>);
   // La sesión que terminó esta semana en cada día de la rutina.
   const sesionDe = dia => (d.sesiones || []).find(x => x.dia_id === dia.id);
+  // La semana que mira se cuenta con lo de la pantalla: al terminar un día cambia en el momento.
+  const semanas = (d.semanas || []).map(s => s.semana !== d.semana || !d.rutina ? s
+    : { ...s, hechos: d.rutina.dias.filter(x => x.items.length && sesionDe(x)).length });
+  const mirada = semanas.find(s => s.semana === d.semana);
   // Días que se despliegan: arranca abierto solo el que le toca; los demás, con un toque.
   const toca = d.rutina && d.semana === d.semana_en_curso ? diaQueToca(d.rutina.dias, sesionDe, d.hoy) : null;
   const abiertosAhora = abiertos ||
@@ -7309,7 +7449,7 @@ function VistaAlumno({ token }) {
         {d.vence && <p className="suave" style={{ marginTop: 4 }}>Tu plan vence el {fmtLargo(d.vence)}.</p>}
         <FormasDePago cobro={cobro} />
       </div>}
-    <AvisoInstalar clave={'st_instalar_perfil_' + token} titulo="Tené tu rutina a mano"
+    <AvisoInstalar fijo titulo="Agregar a inicio"
       texto="Instalala en tu celular: se abre con un toque y la ves aunque no tengas señal." />
   </div>);
   else contenido = (<div>
@@ -7355,23 +7495,27 @@ function VistaAlumno({ token }) {
       {!d.rutina
         ? <div className="vacio" style={{ marginTop: 16 }}><p>Tu profe todavía no cargó tu rutina. Escribile y avisale.</p></div>
         : (<div>
+          {semanas.length > 1 &&
+            <FilaSemanas semanas={semanas} enCurso={d.semana_en_curso} mirando={d.semana} ir={irASemana} />}
           <div className="navsemana">
-            <button className="mini" onClick={() => setSemana(Math.max(1, d.semana - 1))}
+            <button className="mini" onClick={() => irASemana(Math.max(1, d.semana - 1))}
               disabled={d.semana <= 1} title="Semana anterior">‹</button>
             <div className="centro-sem">
               <b>Semana {d.semana}{d.programa ? ' de ' + d.programa.semanas : ''}</b>
               {d.semana === d.semana_en_curso
                 ? <span className="globo ok">la que estás haciendo</span>
                 : d.semana < d.semana_en_curso
-                  ? <span className="globo">ya pasó</span>
+                  ? <span className={'globo' + (semanaCompleta(mirada) ? ' ok' : '')}>{semanaCompleta(mirada) ? '✓ completa' : 'ya pasó'}</span>
                   : <span className="globo aviso">todavía no</span>}
             </div>
-            <button className="mini" onClick={() => setSemana(Math.min(d.semanas_totales, d.semana + 1))}
+            <button className="mini" onClick={() => irASemana(Math.min(d.semanas_totales, d.semana + 1))}
               disabled={d.semana >= d.semanas_totales} title="Semana siguiente">›</button>
           </div>
+          {d.semana > d.semana_en_curso &&
+            <p className="chico" style={{ marginBottom: 10 }}>Es para que vayas viendo lo que viene. Vas a poder anotar cuando llegues a esa semana.</p>}
           {d.semana !== d.semana_en_curso &&
             <button className="btn linea chico" style={{ marginBottom: 14 }}
-              onClick={() => setSemana(null)}>Volver a mi semana</button>}
+              onClick={() => irASemana(d.semana_en_curso)}>Volver a mi semana</button>}
           <p className="suave" style={{ marginBottom: enCurso && Object.keys(d.ultima_vez || {}).length ? 4 : 18 }}>{d.rutina.nombre}</p>
           {enCurso && !!Object.keys(d.ultima_vez || {}).length &&
             <p className="chico" style={{ marginBottom: 18 }}>En cada ejercicio ves lo que hiciste la última vez, para saber con qué peso seguir.</p>}
@@ -7453,7 +7597,8 @@ function VistaAlumno({ token }) {
           {k === 'guia' ? 'Guía' : t}{nuevo && <span className="punto" aria-label="nuevo" />}</button>))}
     </nav>
 
-    {verIndicacion && d.indicacion &&
+    {ventanaCuota}
+    {!verCuota && verIndicacion && d.indicacion &&
       <Modal titulo="Tu profe te dejó una indicación" cerrar={entendido}>
         <p style={{ marginBottom: 18 }}>{d.indicacion.texto}</p>
         <button className="btn" onClick={entendido}>Entendido</button>

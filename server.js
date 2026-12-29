@@ -1998,6 +1998,21 @@ const data = {
     data.q('SELECT * FROM sesiones WHERE cuenta_id = ? AND cliente_id = ? AND semana = ? AND fecha >= ?',
       [cuentaId, clienteId, semana, desdeCiclo(desde)]),
 
+  // Cómo viene cada semana del reloj, para la fila de semanas del alumno: cuántos días de la
+  // rutina terminó (hechos de dias) y si anotó algo aunque no haya cerrado el día.
+  async resumenSemanas(cuentaId, clienteId, rutina, desde, total) {
+    const dias = rutina.dias.filter(d => d.items.length).map(d => d.id);
+    const args = [cuentaId, clienteId, rutina.id, desdeCiclo(desde)];
+    const ses = await data.q(`SELECT DISTINCT semana, dia_id FROM sesiones
+      WHERE cuenta_id = ? AND cliente_id = ? AND rutina_id = ? AND fecha >= ?`, args);
+    const conSeries = new Set((await data.q(`SELECT DISTINCT semana FROM series_log
+      WHERE cuenta_id = ? AND cliente_id = ? AND rutina_id = ? AND fecha >= ?`, args)).map(x => Number(x.semana)));
+    return Array.from({ length: total }, (_, i) => {
+      const hechos = ses.filter(x => Number(x.semana) === i + 1 && dias.includes(x.dia_id)).length;
+      return { semana: i + 1, hechos, dias: dias.length, algo: hechos > 0 || conSeries.has(i + 1) };
+    });
+  },
+
   // Para el entrenador: los últimos entrenamientos terminados, con el nombre del día.
   sesionesDe: (cuentaId, clienteId) =>
     data.q(`SELECT s.*, d.nombre AS dia FROM sesiones s
@@ -4841,6 +4856,8 @@ app.get('/api/alumno/:token', ruta(async (req, res) => {
     semana_en_curso: enCurso,
     // Hasta dónde puede mirar hacia adelante: las semanas del programa o del ciclo actual.
     semanas_totales: Math.max(k.total, enCurso),
+    // Cómo viene cada una: completa, a medias o sin nada.
+    semanas: rutina ? await data.resumenSemanas(c.cuenta_id, c.id, rutina, k.inicio, Math.max(k.total, enCurso)) : [],
     programa: k.programa ? { semanas: k.total, terminado: k.terminado } : null,
     ...estadoDelPlan(c),
     // El cartel de pago: siempre hasta el primer pago; después, con 3 días o menos o vencido.

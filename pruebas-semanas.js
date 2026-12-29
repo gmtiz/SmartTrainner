@@ -270,6 +270,37 @@ check('los alumnos de otro profe no ven este cobro', (await call('/alumno/' + al
 c = (await call('/cobro', { method: 'PUT', token: pt, body: { link: '', alias: '' } })).data;
 check('se puede borrar', c.link === null && c.alias === null && (await alumno()).data.cobro === null);
 
+console.log('\n== FILA DE SEMANAS DEL ALUMNO ==');
+const alF = (await call('/clientes', { method: 'POST', token: pt, body: { nombre: 'Navega Semanas', cuestionario: false } })).data;
+const rF = (await call('/clientes/' + alF.id + '/rutinas', { method: 'POST', token: pt,
+  body: { nombre: 'Seis', dias: [{ nombre: 'Día 1' }, { nombre: 'Día 2' }, { nombre: 'Vacío' }] } })).data;
+const itF = [];
+for (const dd of rF.dias.slice(0, 2)) itF.push((await call('/dias/' + dd.id + '/items', { method: 'POST', token: pt,
+  body: { ejercicio_id: sent.id, series: '3', reps: '8' } })).data);
+await call('/rutinas/' + rF.id, { method: 'PATCH', token: pt, body: { semanas: 6, arranque: hoyBA() } });
+const vF = async (q = '') => (await call('/alumno/' + alF.token + q)).data;
+let nF = await vF();
+check('ve las 6 semanas, sin nada hecho', nF.semanas.length === 6 && nF.semanas.every(x => x.hechos === 0 && !x.algo));
+check('un día sin ejercicios no cuenta para completarla', nF.semanas[0].dias === 2);
+for (const dd of rF.dias.slice(0, 2)) await call('/alumno/' + alF.token + '/sesion', { method: 'POST', body: { dia_id: dd.id } });
+nF = await vF();
+check('con los dos días hechos, la semana 1 está completa', nF.semanas[0].hechos === 2 && nF.semanas[1].hechos === 0);
+await call('/rutinas/' + rF.id, { method: 'PATCH', token: pt, body: { arranque: dias(hoyBA(), -7) } });
+await db.execute({ sql: 'UPDATE sesiones SET fecha = ?, semana = 1 WHERE cliente_id = ?', args: [dias(hoyBA(), -7), alF.id] });
+await call('/alumno/' + alF.token + '/series', { method: 'POST', body: { item_id: itF[0].id, numero: 1, kg: 50, reps: 8 } });
+nF = await vF();
+check('la semana pasada sigue completa y en la 2 ya anotó algo', nF.semana_en_curso === 2 &&
+  nF.semanas[0].hechos === 2 && nF.semanas[1].hechos === 0 && nF.semanas[1].algo);
+nF = await vF('?semana=1');
+check('puede volver a la completada', nF.semana === 1 && nF.sesiones.length === 2);
+nF = await vF('?semana=6');
+check('puede adelantarse a la última, con sus ejercicios', nF.semana === 6 && nF.rutina.dias[0].items.length === 1 && !nF.series.length);
+for (const falta of [1, 0]) {
+  await db.execute({ sql: 'UPDATE clientes SET vence = ? WHERE id = ?', args: [dias(hoyBA(), falta), alF.id] });
+  nF = await vF();
+  check('a ' + falta + ' días de vencer recibe lo que usa la ventana de cuota', nF.dias_para_vencer === falta && nF.vence === dias(hoyBA(), falta));
+}
+
 console.log(`\n===== ${ok} pruebas OK, ${fail} fallas =====`);
 process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
