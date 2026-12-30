@@ -7075,6 +7075,16 @@ function FilaSemanas({ semanas, enCurso, mirando, ir }) {
   </div>);
 }
 
+// Entre las 00:00 y las 4:00, si a medianoche cambió la semana: en cuál está anotando y cómo pasar a la otra.
+const MargenSemana = ({ m, terminando, ir }) => (
+  <div className="recordatorio" role="status" style={ir ? { marginTop: 14, marginBottom: 14 } : null}>
+    <h3>{terminando ? 'Estás terminando la semana ' + m.anterior : '¿Te quedó algo de la semana ' + m.anterior + '?'}</h3>
+    <p className="suave">{terminando ? 'Lo que anotes se guarda en esa semana. Tenés hasta las ' + m.hasta + '.'
+      : 'Si entrenaste anoche, todavía podés anotarlo. Tenés hasta las ' + m.hasta + '.'}</p>
+    {ir && <button className="btn linea chico" style={{ marginTop: 10 }} onClick={() => ir(terminando ? m.nueva : m.anterior)}>
+      {terminando ? 'Empezar la semana ' + m.nueva : 'Terminar la semana ' + m.anterior}</button>}
+  </div>);
+
 // Al final de cada día: cómo le fue. Se guarda al elegir.
 function SensacionDia({ dia, ses, guardar }) {
   const [v, setV] = useState(ses && ses.sensacion ? ses.sensacion : '');
@@ -7189,10 +7199,13 @@ function VistaAlumno({ token }) {
   const guardarEntreno = e => { try {
     if (e) localStorage.setItem(claveEntreno, JSON.stringify(e)); else localStorage.removeItem(claveEntreno);
   } catch { /* modo privado: igual funciona mientras no se cierre */ } };
+  // Cada entrenamiento es de una semana: si a medianoche cambió, el de ayer no sigue en la nueva.
+  const mismaSemana = e => !e.semana || e.semana === d.semana;
   function empezar(dia) {
     prepararSonido();
-    const previo = pausado && pausado.dia === dia.id && Date.now() - pausado.inicio < 4 * 3600e3 ? pausado : null;
-    const e = previo ? { dia: dia.id, idx: previo.idx || 0, inicio: previo.inicio } : { dia: dia.id, idx: 0, inicio: Date.now() };
+    const previo = pausado && pausado.dia === dia.id && mismaSemana(pausado) && Date.now() - pausado.inicio < 4 * 3600e3 ? pausado : null;
+    const e = previo ? { dia: dia.id, idx: previo.idx || 0, inicio: previo.inicio, semana: d.semana }
+      : { dia: dia.id, idx: 0, inicio: Date.now(), semana: d.semana };
     guardarEntreno(e); setEntreno(e); setPausado(null); window.scrollTo(0, 0);
   }
   function salirEntreno() {
@@ -7202,37 +7215,57 @@ function VistaAlumno({ token }) {
   }
 
   // Trae una semana. Si falla y ya hay algo en pantalla, se queda donde estaba y avisa.
-  const traer = useCallback(n => {
+  // callado: actualización automática. No avisa si falla ni pisa la pantalla con lo guardado
+  // sin conexión; devuelve la fecha del servidor si se pudo.
+  const entrenoRef = useRef(null);
+  entrenoRef.current = entreno || pausado;
+  const traer = useCallback((n, callado) => {
     const seq = ++cargaSeq.current;   // con varios toques seguidos, vale el último
+    const abierto = entrenoRef.current;
     const falla = texto => {
-      if (seq !== cargaSeq.current) return;
+      if (seq !== cargaSeq.current || callado) return;
       if (datosRef.current) avisar(texto, 'mal'); else setError(texto);
     };
-    fetch('/api/alumno/' + token + (n ? '?semana=' + n : ''))
+    // X-Sigue: la semana del entrenamiento que tiene abierto, para seguir en ella pasadas las 00:00.
+    return fetch('/api/alumno/' + token + (n ? '?semana=' + n : ''),
+      !n && abierto && abierto.semana ? { headers: { 'X-Sigue': String(abierto.semana) } } : {})
       .then(async r => {
         const x = await r.json();
         if (seq !== cargaSeq.current) return;
+        if (callado && (x.error || r.headers.get('X-Sin-Conexion') === '1')) return;
         if (x.error) { if (r.status === 404) setError(x.error); else falla(x.error); return; }
         setSinConexion(r.headers.get('X-Sin-Conexion') === '1');
         if (semanaRef.current !== n) { semanaRef.current = n; setAbiertos(null); }
         setD(x);
         if (x.indicacion && !x.indicacion.leida) setVerIndicacion(true);
+        return x.hoy;
       })
       .catch(() => falla(datosRef.current
         ? 'No pudimos actualizar. Revisá tu conexión y probá de nuevo.'
         : 'No pudimos cargar tu rutina. Revisá tu conexión y probá de nuevo.'));
   }, [token]);
   const cargar = useCallback(() => traer(semanaRef.current), [traer]);
-  useEffect(cargar, [cargar]);
-  const irASemana = n => traer(n === d.semana_en_curso ? null : n);
+  useEffect(() => { cargar(); }, [cargar]);
+  const irASemana = n => traer(n === d.semana_en_curso && !d.margen ? null : n);
 
-  // La app instalada puede quedar abierta de un día para el otro: al volver, se pone al día.
+  // La app puede quedar abierta de un día para el otro (o estar entrenando a las 00:00): se pone
+  // al día sola. Si no hay señal, no toca la pantalla y vuelve a probar.
   useEffect(() => {
-    let dia = hoyISO();
-    const f = () => { if (document.visibilityState === 'visible' && hoyISO() !== dia) { dia = hoyISO(); cargar(); } };
+    let dia = hoyISO(), pidiendo = false, intentos = 0;
+    const f = async () => {
+      const x = datosRef.current;
+      if (document.visibilityState !== 'visible' || pidiendo || !x || hoyISO() === dia) return;
+      pidiendo = true;
+      const activa = x.semana_activa || x.semana_en_curso;
+      const h = await traer(x.semana === activa ? null : semanaRef.current, true);
+      pidiendo = false;
+      // Si el celular adelanta, el servidor todavía está en el día anterior: prueba unas veces más.
+      if (h && (h !== x.hoy || ++intentos > 10)) { dia = hoyISO(); intentos = 0; }
+    };
+    const reloj = setInterval(f, 30000);
     document.addEventListener('visibilitychange', f);
-    return () => document.removeEventListener('visibilitychange', f);
-  }, [cargar]);
+    return () => { clearInterval(reloj); document.removeEventListener('visibilitychange', f); };
+  }, [traer]);
 
   async function pedir(ruta, opciones = {}) {
     let r;
@@ -7243,6 +7276,7 @@ function VistaAlumno({ token }) {
       throw new Error('Sin conexión: no se guardó. Probá de nuevo cuando tengas señal.');
     }
     const datos = await r.json().catch(() => ({}));
+    if (datos.semana_cerrada) traer(null);
     if (!r.ok) throw new Error(datos.error || 'No pudimos guardarlo. Probá de nuevo.');
     return datos;
   }
@@ -7250,7 +7284,7 @@ function VistaAlumno({ token }) {
   async function guardarSerie(item, numero, kg, reps, rir) {
     try {
       const r = await pedir('/series', { method: 'POST',
-        body: JSON.stringify({ item_id: item.id, numero, kg, reps, rir: rir || null }) });
+        body: JSON.stringify({ item_id: item.id, numero, kg, reps, rir: rir || null, semana: d.semana }) });
       setD(prev => ({ ...prev, series: r.series }));
       avisar('Serie ' + numero + ' anotada');
       return r.series;
@@ -7259,7 +7293,7 @@ function VistaAlumno({ token }) {
 
   async function terminarSesion(datos) {
     try {
-      const r = await pedir('/sesion', { method: 'POST', body: JSON.stringify(datos) });
+      const r = await pedir('/sesion', { method: 'POST', body: JSON.stringify({ ...datos, semana: d.semana }) });
       setD(prev => ({ ...prev, sesiones: r.sesiones }));
       guardarEntreno(null);
       return true;
@@ -7269,7 +7303,7 @@ function VistaAlumno({ token }) {
   // Sensaciones del día (sin entrar al modo entrenando): marca el día como terminado.
   async function guardarSensacion(dia, sensacion) {
     try {
-      const r = await pedir('/sesion', { method: 'POST', body: JSON.stringify({ dia_id: dia.id, sensacion }) });
+      const r = await pedir('/sesion', { method: 'POST', body: JSON.stringify({ dia_id: dia.id, sensacion, semana: d.semana }) });
       setD(prev => ({ ...prev, sesiones: r.sesiones }));
       avisar('¡Listo! Tu profe ya sabe cómo te fue');
     } catch (e) { avisar(e.message, 'mal'); }
@@ -7293,7 +7327,7 @@ function VistaAlumno({ token }) {
 
   async function borrarSerie(id) {
     try {
-      const r = await pedir('/series/' + id, { method: 'DELETE' });
+      const r = await pedir('/series/' + id + '?semana=' + d.semana, { method: 'DELETE' });
       setD(prev => ({ ...prev, series: r.series }));
     } catch (e) { avisar(e.message, 'mal'); }
   }
@@ -7301,7 +7335,7 @@ function VistaAlumno({ token }) {
   async function observar(item, texto) {
     try {
       const r = await pedir('/observacion', { method: 'POST',
-        body: JSON.stringify({ item_id: item.id, texto }) });
+        body: JSON.stringify({ item_id: item.id, texto, semana: d.semana }) });
       setD(prev => ({ ...prev, observaciones: r.observaciones }));
       avisar(texto.trim() ? 'Observación guardada' : 'Observación borrada');
     } catch (e) { avisar(e.message, 'mal'); }
@@ -7319,7 +7353,9 @@ function VistaAlumno({ token }) {
   const marca = d.marca;
 
   const obsDe = item => {
-    const o = (d.observaciones || []).find(x => x.item_id === item.id && x.fecha === hoyISO());
+    const dia = d.rutina && d.rutina.dias.find(x => x.items.some(i => i.id === item.id));
+    const fecha = (dia && (d.fechas_dia || {})[dia.id]) || d.hoy || hoyISO();
+    const o = (d.observaciones || []).find(x => x.item_id === item.id && x.fecha === fecha);
     return o ? o.texto : '';
   };
   // Lo de la semana que está mirando: la nota del profe y, si es la que está haciendo, la última vez.
@@ -7374,12 +7410,16 @@ function VistaAlumno({ token }) {
     {ventanaCuota}
   </div>);
 
+  // La semana en la que anota: la de curso, o la anterior si la está terminando pasada la medianoche.
+  const miSemana = d.semana_activa || d.semana_en_curso;
+  const terminando = !!d.margen && d.semana === d.margen.anterior;
   // Entrenando: solo se puede en la semana en curso y con un día que siga estando en la rutina.
-  const enCurso = d.rutina && d.semana === d.semana_en_curso;
-  const diaEntreno = entreno && enCurso ? d.rutina.dias.find(x => x.id === entreno.dia) : null;
+  const enCurso = d.rutina && d.semana === miSemana;
+  const diaEntreno = entreno && enCurso && mismaSemana(entreno) ? d.rutina.dias.find(x => x.id === entreno.dia) : null;
   if (diaEntreno) return (<div>
     {cabecera}
     <div className="wrap angosto">
+      {terminando && <div style={{ marginBottom: 12 }}><MargenSemana m={d.margen} terminando /></div>}
       <ModoEntreno dia={diaEntreno} series={d.series || []} obsDe={obsDe} ultimaDe={ultimaDe} notaDe={notaDe}
         guardarSerie={guardarSerie} borrarSerie={borrarSerie} observar={observar} terminar={terminarSesion}
         salir={salirEntreno} preferencias={prefs} abrirPreferencias={() => setVerPref(true)}
@@ -7400,7 +7440,7 @@ function VistaAlumno({ token }) {
     : { ...s, hechos: d.rutina.dias.filter(x => x.items.length && sesionDe(x)).length });
   const mirada = semanas.find(s => s.semana === d.semana);
   // Días que se despliegan: arranca abierto solo el que le toca; los demás, con un toque.
-  const toca = d.rutina && d.semana === d.semana_en_curso ? diaQueToca(d.rutina.dias, sesionDe, d.hoy) : null;
+  const toca = d.rutina && d.semana === miSemana ? diaQueToca(d.rutina.dias, sesionDe, terminando ? d.margen.fecha : d.hoy) : null;
   const abiertosAhora = abiertos ||
     new Set(toca ? [toca] : d.rutina && d.rutina.dias.length === 1 ? [d.rutina.dias[0].id] : []);
   const estaAbierto = id => abiertosAhora.has(id);
@@ -7495,27 +7535,30 @@ function VistaAlumno({ token }) {
       {!d.rutina
         ? <div className="vacio" style={{ marginTop: 16 }}><p>Tu profe todavía no cargó tu rutina. Escribile y avisale.</p></div>
         : (<div>
+          {d.margen && (terminando || (d.semana === d.margen.nueva &&
+            !semanaCompleta(semanas.find(s => s.semana === d.margen.anterior)))) &&
+            <MargenSemana m={d.margen} terminando={terminando} ir={irASemana} />}
           {semanas.length > 1 &&
-            <FilaSemanas semanas={semanas} enCurso={d.semana_en_curso} mirando={d.semana} ir={irASemana} />}
+            <FilaSemanas semanas={semanas} enCurso={miSemana} mirando={d.semana} ir={irASemana} />}
           <div className="navsemana">
             <button className="mini" onClick={() => irASemana(Math.max(1, d.semana - 1))}
               disabled={d.semana <= 1} title="Semana anterior">‹</button>
             <div className="centro-sem">
               <b>Semana {d.semana}{d.programa ? ' de ' + d.programa.semanas : ''}</b>
-              {d.semana === d.semana_en_curso
+              {d.semana === miSemana
                 ? <span className="globo ok">la que estás haciendo</span>
-                : d.semana < d.semana_en_curso
+                : d.semana < miSemana
                   ? <span className={'globo' + (semanaCompleta(mirada) ? ' ok' : '')}>{semanaCompleta(mirada) ? '✓ completa' : 'ya pasó'}</span>
                   : <span className="globo aviso">todavía no</span>}
             </div>
             <button className="mini" onClick={() => irASemana(Math.min(d.semanas_totales, d.semana + 1))}
               disabled={d.semana >= d.semanas_totales} title="Semana siguiente">›</button>
           </div>
-          {d.semana > d.semana_en_curso &&
+          {d.semana > miSemana &&
             <p className="chico" style={{ marginBottom: 10 }}>Es para que vayas viendo lo que viene. Vas a poder anotar cuando llegues a esa semana.</p>}
-          {d.semana !== d.semana_en_curso &&
+          {d.semana !== miSemana &&
             <button className="btn linea chico" style={{ marginBottom: 14 }}
-              onClick={() => irASemana(d.semana_en_curso)}>Volver a mi semana</button>}
+              onClick={() => irASemana(miSemana)}>Volver a mi semana</button>}
           <p className="suave" style={{ marginBottom: enCurso && Object.keys(d.ultima_vez || {}).length ? 4 : 18 }}>{d.rutina.nombre}</p>
           {enCurso && !!Object.keys(d.ultima_vez || {}).length &&
             <p className="chico" style={{ marginBottom: 18 }}>En cada ejercicio ves lo que hiciste la última vez, para saber con qué peso seguir.</p>}
@@ -7536,7 +7579,7 @@ function VistaAlumno({ token }) {
             const etiquetas = etiquetasBloque(dia.items);
             const ses = sesionDe(dia);
             const abierto = estaAbierto(dia.id);
-            const sigue = enCurso && !ses && pausado && pausado.dia === dia.id;
+            const sigue = enCurso && !ses && pausado && pausado.dia === dia.id && mismaSemana(pausado);
             return (
             <div className={'dia' + (abierto ? ' abierto' : '') + (dia.id === toca ? ' toca' : '')} key={dia.id} id={'dia-' + dia.id}>
               <button className="dia-cab" aria-expanded={abierto} onClick={() => alternarDia(dia.id)}>
@@ -7568,7 +7611,7 @@ function VistaAlumno({ token }) {
                       {nombreBloque(it)}: hacé estos {dia.items.filter(x => x.bloque === it.bloque).length} ejercicios
                       seguidos, sin pausa entre ellos, y descansá al terminar la vuelta.</div>}
                   <EjercicioAlumno item={it} series={d.series || []} etiqueta={etiquetas[it.id]}
-                    observacion={obsDe(it)} soloLectura={d.semana !== d.semana_en_curso}
+                    observacion={obsDe(it)} soloLectura={d.semana !== miSemana}
                     ultima={ultimaDe(it)} notaProfe={notaDe(it)}
                     onGuardar={guardarSerie} onBorrar={borrarSerie} onObservar={observar} />
                 </React.Fragment>))}
