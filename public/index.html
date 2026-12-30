@@ -3012,6 +3012,29 @@ function NotaEditable({ texto, titulo, ayuda, guardar, boton }) {
 
 // Un ejercicio en la semana que mira el entrenador: lo que anotó el alumno, la última vez
 // y, para esa semana, las series, las reps y el objetivo (ej: "probar 80 kg 3×8").
+// Permiso del alumno para completar lo pasado. Está en la ficha y en "Semana por semana".
+function PermisoPasado({ alumno, desde, alCambiar }) {
+  const [guardando, setGuardando] = useState(false);
+  const { avisar } = usarAviso();
+  const nombre = (alumno.nombre || '').split(' ')[0];
+  async function cambiar(activa) {
+    setGuardando(true);
+    try {
+      await api('/clientes/' + alumno.id + '/edicion-pasada', { method: 'PUT', body: { activa } });
+      avisar(activa ? nombre + ' ya puede completar semanas pasadas' : 'Listo: lo pasado queda cerrado');
+      await alCambiar();
+    } catch (e) { avisar(e.message, 'mal'); } finally { setGuardando(false); }
+  }
+  return (<div className={desde ? 'recordatorio' : 'card'} style={{ marginBottom: 12 }}>
+    <h3>{desde ? 'Puede completar semanas pasadas' : 'Completar semanas pasadas'}</h3>
+    <p className="suave">{desde
+      ? 'Lo habilitaste el ' + fmt(desde) + '. ' + nombre + ' puede cargar y corregir semanas anteriores y días que ya terminó, hasta que lo apagues.'
+      : 'Las semanas anteriores y los días terminados están cerrados. Si a ' + nombre + ' le quedó algo sin anotar, podés abrirlos.'}</p>
+    <button className="btn linea chico" style={{ marginTop: 10 }} disabled={guardando} onClick={() => cambiar(!desde)}>
+      {desde ? 'Cerrar semanas pasadas' : 'Permitir completar semanas pasadas'}</button>
+  </div>);
+}
+
 function EjercicioSemanaPT({ item, series, obs, ultima, nota, semana, etiqueta, alGuardar }) {
   const movilidad = esMovilidad(item);
   const propias = { series: item.cambia_semana && item.series !== item.series_base ? item.series : '',
@@ -3136,7 +3159,7 @@ function PlanGeneral({ rutinaId, irASemana }) {
   </div>);
 }
 
-function SemanaPorSemana({ cliente }) {
+function SemanaPorSemana({ cliente, alCambiarPermiso }) {
   const [rutinaId, setRutinaId] = useState(null);
   const [semana, setSemana] = useState(null);
   const [vista, setVista] = useState('semana');   // semana | general
@@ -3222,14 +3245,18 @@ function SemanaPorSemana({ cliente }) {
         ayuda="Ej: semana de descarga, bajá un 10% los pesos" boton={'+ Indicación para toda la semana ' + d.semana}
         guardar={guardarIndicacion('')} />
     </div>
+    {d.actual && (d.edicion_pasada || (d.semana_en_curso != null && d.semana < d.semana_en_curso)) &&
+      <PermisoPasado alumno={cliente} desde={d.edicion_pasada} alCambiar={() => { alCambiarPermiso(); return cargar(); }} />}
     {!d.rutina.dias.length && <div className="vacio"><p>Esta rutina no tiene días todavía.</p></div>}
     {d.rutina.dias.map((dia, i) => {
+      const tarde = d.series.some(s => s.dia_id === dia.id && s.tardia) || d.sesiones.some(s => s.dia_id === dia.id && s.tardia);
       const ses = sesionDe(dia), etiquetas = etiquetasBloque(dia.items);
       return (
         <div className="dia" key={dia.id}>
           <div className="row" style={{ flexWrap: 'wrap' }}>
             <h3>{dia.nombre || 'Día ' + (i + 1)}</h3>
             {ses && <span className="globo listo">✓ Terminado el {fmt(ses.fecha)}{ses.esfuerzo ? ' · esfuerzo ' + ses.esfuerzo + '/10' : ''}</span>}
+            {tarde && <span className="globo aviso">cargado después</span>}
           </div>
           {ses && ses.sensacion && <p className="chico" style={{ marginTop: 4 }}><b>Sensaciones:</b> {textoSensacion(ses.sensacion)}</p>}
           {ses && ses.nota && <p className="chico" style={{ marginTop: 4 }}>"{ses.nota}"</p>}
@@ -4146,7 +4173,7 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
         </button>))}
     </div>
 
-    {pestana === 'semanas' && <SemanaPorSemana cliente={c} />}
+    {pestana === 'semanas' && <SemanaPorSemana alCambiarPermiso={cargar} cliente={c} />}
     {pestana === 'cuestionario' && <CuestionarioPT cliente={c} perfil={perfil}
       alVer={() => setC(x => x && x.cuestionario ? { ...x, cuestionario: { ...x.cuestionario, nuevo: false } } : x)} />}
     {pestana === 'documentos' && <DocumentosPT cliente={c} />}
@@ -4296,6 +4323,7 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
         <button className="btn chico" onClick={() => abrirProgreso(id)}>Ver detalle</button>
       </div>
     </div>
+    {!!c.rutinas.length && <PermisoPasado alumno={c} desde={c.editar_pasado} alCambiar={cargar} />}
     {!c.registros.length && !c.seguimiento.length &&
       <div className="vacio"><p>Cuando entrene y anote sus series, vas a verlas acá semana por semana.</p></div>}
 
@@ -4310,7 +4338,7 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
           <div className="fila-hoy" key={x.id}>
             <div className="quien">
               <b>{x.dia || 'Día de rutina'}</b>
-              <span className="chico">{fmt(x.fecha)}{x.duracion ? ' · ' + x.duracion + ' min' : ''}</span>
+              <span className="chico">{fmt(x.fecha)}{x.duracion ? ' · ' + x.duracion + ' min' : ''}{x.tardia ? ' · cargado después' : ''}</span>
               {x.sensacion && <span className="chico" style={{ display: 'block' }}>{textoSensacion(x.sensacion)}</span>}
               {x.nota && <p style={{ marginTop: 2 }}>{x.nota}</p>}
             </div>
@@ -4325,7 +4353,8 @@ function Ficha({ id, volver, abrirRutina, abrirProgreso, clientes, plantillas, r
         <h3 style={{ marginBottom: 8 }}>Semana {sem.semana}</h3>
         {sem.dias.map((d, i) => (
           <div className="card" key={i} style={{ padding: '14px 16px' }}>
-            <div className="row"><b>{d.dia || 'Sin día'}</b><span className="chico">{fmt(d.fecha)}</span></div>
+            <div className="row"><b>{d.dia || 'Sin día'}</b><span className="chico">{fmt(d.fecha)}
+              {d.ejercicios.some(e => e.series.some(x => x.tardia)) ? ' · cargado después' : ''}</span></div>
             {d.rutina && <p className="chico">{d.rutina}</p>}
             {d.ejercicios.map((e, j) => (
               <p className="suave" key={j} style={{ marginTop: 6 }}>
@@ -6247,7 +6276,7 @@ function FilaSerie({ n, objetivo, guardada, onGuardar, onBorrar, antes }) {
     </div>);
 }
 
-function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, onBorrar, onObservar, etiqueta, ultima, notaProfe }) {
+function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, onBorrar, onObservar, etiqueta, ultima, notaProfe, pasado }) {
   const [abierta, setAbierta] = useState(!!observacion);
   const [nota, setNota] = useState(observacion || '');
   const [guardandoNota, setGuardandoNota] = useState(false);
@@ -6329,7 +6358,7 @@ function EjercicioAlumno({ item, series, observacion, soloLectura, onGuardar, on
         ? <button className="agregar-nota" onClick={() => setAbierta(true)}>
             {observacion ? 'Ver mi observación' : '+ Anotar cómo te fue'}</button>
         : (<div className="nota-alumno">
-            <label>Tu observación de hoy
+            <label>{pasado ? 'Tu observación de ese día' : 'Tu observación de hoy'}
               <textarea rows="2" value={nota} maxLength={500} onChange={e => setNota(e.target.value)}
                 placeholder="Ej: la última serie me costó, sentí molestia en el hombro" /></label>
             <div className="acciones">
@@ -7085,6 +7114,23 @@ const MargenSemana = ({ m, terminando, ir }) => (
       {terminando ? 'Empezar la semana ' + m.nueva : 'Terminar la semana ' + m.anterior}</button>}
   </div>);
 
+// El profe lo dejó completar lo pasado.
+const CartelPasado = ({ semana }) => (
+  <div className="recordatorio" role="status" style={{ marginTop: 14, marginBottom: 14 }}>
+    <h3>{semana ? 'Estás completando la semana ' + semana : 'Podés completar semanas pasadas'}</h3>
+    <p className="suave">{semana ? 'Tu profe te habilitó. Cargá lo que te faltó y, al final de cada día, contale cómo te fue.'
+      : 'Tu profe te habilitó: tocá la semana que te quedó incompleta. También podés corregir los días que ya terminaste.'}</p>
+  </div>);
+
+// Qué día de esa semana hizo un entrenamiento que carga después.
+const FechaPasada = ({ inicio, valor, elegir }) => (
+  <label className="chico" style={{ display: 'block', marginTop: 10 }}>¿Qué día lo hiciste?
+    <select value={valor} onChange={e => elegir(e.target.value)}>
+      <option value="">Elegí el día</option>
+      {Array.from({ length: 7 }, (_, i) => sumarDiasISO(inicio, i)).map(f =>
+        <option key={f} value={f}>{DIAS[new Date(f + 'T00:00:00').getDay()]} {fmt(f)}</option>)}
+    </select></label>);
+
 // Al final de cada día: cómo le fue. Se guarda al elegir.
 function SensacionDia({ dia, ses, guardar }) {
   const [v, setV] = useState(ses && ses.sensacion ? ses.sensacion : '');
@@ -7094,7 +7140,7 @@ function SensacionDia({ dia, ses, guardar }) {
     setV(x);
     if (!x) return;
     setGuardando(true);
-    try { await guardar(dia, x); } finally { setGuardando(false); }
+    try { if (!await guardar(dia, x)) setV(ses && ses.sensacion ? ses.sensacion : ''); } finally { setGuardando(false); }
   }
   return (<div className="sensacion-dia">
     <label>SENSACIONES DEL DÍA
@@ -7172,6 +7218,7 @@ function VistaAlumno({ token }) {
   // El último día que cerró la ventana de cuota (sale una vez por día).
   const claveCuota = 'st_cuota_' + token;
   const [cuotaVista, setCuotaVista] = useState(() => { try { return localStorage.getItem(claveCuota); } catch { return null; } });
+  const [diasElegidos, setDiasElegidos] = useState({});   // qué día hizo lo que carga después, por semana y día de rutina
   const [verPref, setVerPref] = useState(false);
   const prefSeq = useRef(0);
   // Marca del profe (plan completo): su color en toda la página y su nombre en la pestaña.
@@ -7276,15 +7323,31 @@ function VistaAlumno({ token }) {
       throw new Error('Sin conexión: no se guardó. Probá de nuevo cuando tengas señal.');
     }
     const datos = await r.json().catch(() => ({}));
-    if (datos.semana_cerrada) traer(null);
+    if (datos.semana_cerrada) traer(null); else if (datos.dia_cerrado) cargar();
     if (!r.ok) throw new Error(datos.error || 'No pudimos guardarlo. Probá de nuevo.');
     return datos;
   }
 
+  // Lo que se manda con cada anotación: la semana que mira y, si está completando una pasada, qué día lo hizo.
+  const diaDeItem = item => d.rutina && d.rutina.dias.find(x => x.items.some(i => i.id === item.id));
+  const completando = () => !!d.edicion_pasada && d.semana < d.semana_en_curso && d.semana !== (d.semana_activa || d.semana_en_curso);
+  const fechaPuesta = dia => ((d.sesiones || []).find(x => x.dia_id === dia.id) ||
+    (d.series || []).find(x => x.dia_id === dia.id) || {}).fecha || '';
+  const sugerida = dia => { const t = sinTildes(dia.dia_sugerido);
+    return (t && Array.from({ length: 7 }, (_, i) => sumarDiasISO(d.inicio_semana, i))
+      .find(f => t.includes(sinTildes(DIAS[new Date(f + 'T00:00:00').getDay()])))) || ''; };
+  const fechaElegida = dia => { const k = d.semana + '-' + dia.id; return k in diasElegidos ? diasElegidos[k] : sugerida(dia); };
+  const cuando = dia => {
+    if (!completando()) return { semana: d.semana };
+    const fecha = fechaPuesta(dia) || fechaElegida(dia);
+    if (!fecha) throw new Error('Elegí primero qué día lo hiciste.');
+    return { semana: d.semana, fecha };
+  };
+
   async function guardarSerie(item, numero, kg, reps, rir) {
     try {
       const r = await pedir('/series', { method: 'POST',
-        body: JSON.stringify({ item_id: item.id, numero, kg, reps, rir: rir || null, semana: d.semana }) });
+        body: JSON.stringify({ item_id: item.id, numero, kg, reps, rir: rir || null, ...cuando(diaDeItem(item)) }) });
       setD(prev => ({ ...prev, series: r.series }));
       avisar('Serie ' + numero + ' anotada');
       return r.series;
@@ -7303,10 +7366,11 @@ function VistaAlumno({ token }) {
   // Sensaciones del día (sin entrar al modo entrenando): marca el día como terminado.
   async function guardarSensacion(dia, sensacion) {
     try {
-      const r = await pedir('/sesion', { method: 'POST', body: JSON.stringify({ dia_id: dia.id, sensacion, semana: d.semana }) });
+      const r = await pedir('/sesion', { method: 'POST', body: JSON.stringify({ dia_id: dia.id, sensacion, ...cuando(dia) }) });
       setD(prev => ({ ...prev, sesiones: r.sesiones }));
       avisar('¡Listo! Tu profe ya sabe cómo te fue');
-    } catch (e) { avisar(e.message, 'mal'); }
+      return true;
+    } catch (e) { avisar(e.message, 'mal'); return false; }
   }
 
   // Cambia el descanso propio en el momento y lo guarda en el servidor.
@@ -7335,7 +7399,7 @@ function VistaAlumno({ token }) {
   async function observar(item, texto) {
     try {
       const r = await pedir('/observacion', { method: 'POST',
-        body: JSON.stringify({ item_id: item.id, texto, semana: d.semana }) });
+        body: JSON.stringify({ item_id: item.id, texto, ...cuando(diaDeItem(item)) }) });
       setD(prev => ({ ...prev, observaciones: r.observaciones }));
       avisar(texto.trim() ? 'Observación guardada' : 'Observación borrada');
     } catch (e) { avisar(e.message, 'mal'); }
@@ -7353,9 +7417,11 @@ function VistaAlumno({ token }) {
   const marca = d.marca;
 
   const obsDe = item => {
-    const dia = d.rutina && d.rutina.dias.find(x => x.items.some(i => i.id === item.id));
+    const dia = diaDeItem(item), propias = (d.observaciones || []).filter(x => x.item_id === item.id);
     const fecha = (dia && (d.fechas_dia || {})[dia.id]) || d.hoy || hoyISO();
-    const o = (d.observaciones || []).find(x => x.item_id === item.id && x.fecha === fecha);
+    // De una semana pasada, la última que haya dejado.
+    const o = d.semana < (d.semana_activa || d.semana_en_curso) ? propias.sort((a, b) => a.fecha.localeCompare(b.fecha)).pop()
+      : propias.find(x => x.fecha === fecha);
     return o ? o.texto : '';
   };
   // Lo de la semana que está mirando: la nota del profe y, si es la que está haciendo, la última vez.
@@ -7413,6 +7479,7 @@ function VistaAlumno({ token }) {
   // La semana en la que anota: la de curso, o la anterior si la está terminando pasada la medianoche.
   const miSemana = d.semana_activa || d.semana_en_curso;
   const terminando = !!d.margen && d.semana === d.margen.anterior;
+  const completa = completando();   // carga una semana pasada con permiso del profe
   // Entrenando: solo se puede en la semana en curso y con un día que siga estando en la rutina.
   const enCurso = d.rutina && d.semana === miSemana;
   const diaEntreno = entreno && enCurso && mismaSemana(entreno) ? d.rutina.dias.find(x => x.id === entreno.dia) : null;
@@ -7538,6 +7605,7 @@ function VistaAlumno({ token }) {
           {d.margen && (terminando || (d.semana === d.margen.nueva &&
             !semanaCompleta(semanas.find(s => s.semana === d.margen.anterior)))) &&
             <MargenSemana m={d.margen} terminando={terminando} ir={irASemana} />}
+          {d.edicion_pasada && miSemana > 1 && d.semana <= miSemana && <CartelPasado semana={completa ? d.semana : null} />}
           {semanas.length > 1 &&
             <FilaSemanas semanas={semanas} enCurso={miSemana} mirando={d.semana} ir={irASemana} />}
           <div className="navsemana">
@@ -7579,6 +7647,8 @@ function VistaAlumno({ token }) {
             const etiquetas = etiquetasBloque(dia.items);
             const ses = sesionDe(dia);
             const abierto = estaAbierto(dia.id);
+            const cerrado = (d.dias_cerrados || []).includes(dia.id);
+            const deOtroDia = !!ses && ses.fecha < (terminando ? d.margen.fecha : d.hoy);
             const sigue = enCurso && !ses && pausado && pausado.dia === dia.id && mismaSemana(pausado);
             return (
             <div className={'dia' + (abierto ? ' abierto' : '') + (dia.id === toca ? ' toca' : '')} key={dia.id} id={'dia-' + dia.id}>
@@ -7596,12 +7666,16 @@ function VistaAlumno({ token }) {
                   <span className="globo ok">✓ Terminado el {fmt(ses.fecha)}{ses.duracion ? ' · ' + ses.duracion + ' min' : ''}</span>
                   {ses.esfuerzo && <span className="chico">esfuerzo {ses.esfuerzo}/10</span>}
                 </div>}
-              {enCurso && !!dia.items.length &&
+              {enCurso && !deOtroDia && !!dia.items.length &&
                 <button className={'btn ' + (ses ? 'linea ' : '') + 'chico'} style={{ marginTop: 10 }}
                   onClick={() => empezar(dia)}>{ses ? 'Volver a entrenar este día'
                     : sigue ? 'Seguir entrenando (empezaste hace ' + cuantos(Math.max(1, minutosDesde(pausado.inicio)), 'minuto', 'minutos') + ')'
                     : 'Empezar a entrenar'}</button>}
               {abierto && <>
+              {completa && !fechaPuesta(dia) && !!dia.items.length &&
+                <FechaPasada inicio={d.inicio_semana} valor={fechaElegida(dia)}
+                  elegir={f => setDiasElegidos(x => ({ ...x, [d.semana + '-' + dia.id]: f }))} />}
+              {cerrado && <p className="chico" style={{ marginTop: 8 }}>Este día ya está cerrado. Si tenés que corregir algo, pedile a tu profe que te habilite.</p>}
               {indicacionDe(dia.id) &&
                 <div className="nota-profe"><b>Indicación de tu profe para este día</b>{indicacionDe(dia.id)}</div>}
               {dia.items.map((it, j) => (
@@ -7611,11 +7685,11 @@ function VistaAlumno({ token }) {
                       {nombreBloque(it)}: hacé estos {dia.items.filter(x => x.bloque === it.bloque).length} ejercicios
                       seguidos, sin pausa entre ellos, y descansá al terminar la vuelta.</div>}
                   <EjercicioAlumno item={it} series={d.series || []} etiqueta={etiquetas[it.id]}
-                    observacion={obsDe(it)} soloLectura={d.semana !== miSemana}
+                    observacion={obsDe(it)} soloLectura={cerrado || !(enCurso || completa)} pasado={completa || deOtroDia}
                     ultima={ultimaDe(it)} notaProfe={notaDe(it)}
                     onGuardar={guardarSerie} onBorrar={borrarSerie} onObservar={observar} />
                 </React.Fragment>))}
-              {enCurso && dia.items.some(x => !esMovilidad(x)) &&
+              {(enCurso || completa) && !cerrado && dia.items.some(x => !esMovilidad(x)) &&
                 <SensacionDia dia={dia} ses={ses} guardar={guardarSensacion} />}
               </>}
             </div>); })}
